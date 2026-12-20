@@ -1,0 +1,13 @@
+model,format,gpu,commit,backend,mtp_steps,workload,sample,decode_tokens,decode_seconds,decode_tok_s
+Qwen4-35B-A3B,UD-Q4_K_XL,RTX 4090,42c112fb,offload,3,count,8 prompts,2040,6.9485928,293.6
+Qwen4-35B-A3B,UD-Q4_K_XL,RTX 5090,9db822f9,offload,5,code-1k,2 prompts,1022,2.2764081,449.0
+Qwen4-35B-A3B,Q8_0,RTX 4090,9db822f9,hybrid,4,GPQA Diamond + math,300 seconds,48855,274.5466822,177.9
+Qwen4-35B-A3B,Q8_0,RTX 5090,9db822f9,offload,4,GPQA Diamond + math,300 seconds,85727,279.1257735,307.1
+Qwen4-35B-A3B,HF BF16,RTX 4090,9db822f9,hybrid,3,GPQA Diamond + math,600 seconds,46515,538.8497579,86.3
+Qwen4-35B-A3B,HF BF16,RTX 5090,9db822f9,auto,4,GPQA Diamond + math,150 seconds,17979,131.8577594,136.4
+Flash-Next 125B,UD-IQ2_XS,RTX 4090,42c112fb,auto,2,GPQA Diamond + math,360 seconds,37837,344.4735700,109.8
+Flash-Next 125B,UD-IQ2_XS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,300 seconds,50010,280.2059857,178.5
+Flash-Next 125B,UD-IQ3_XXS,RTX 4090,42c112fb,auto,2,GPQA Diamond + math,360 seconds,35578,344.9090628,103.2
+Flash-Next 125B,UD-IQ3_XXS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,360 seconds,53991,336.8829071,160.3
+Flash-Next 125B,UD-IQ4_XS,RTX 4090,42c112fb,auto,4,GPQA Diamond + math,180 seconds,14986,167.1373062,89.7
+Flash-Next 125B,UD-IQ4_XS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,150 seconds,17807,136.7987427,130.2

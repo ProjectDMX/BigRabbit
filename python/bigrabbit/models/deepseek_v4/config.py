@@ -1,0 +1,131 @@
+"""Engine-facing config for DeepSeek-V4-Flash.
+
+``parse_config`` maps the standard transformer fields the engine needs (layer
+count, hidden size, vocab, MoE expert counts, etc.) into :class:`ModelConfig`,
+and carries the full :class:`DeepseekV4Args` in ``ModelConfig.dsv4_args`` for the
+DSV4-specific machinery (MLA sparse attention, CSA/HCA compressors, Lightning
+Indexer, manifold-constrained Hyper-Connections, hash routing).
+
+The transformers ``AutoConfig`` for ``deepseek_v4`` drops a few keys (e.g.
+``compress_ratios``), so we recover the authoritative args from the checkpoint's
+``inference/config.json`` via :func:`load_args`, keyed off ``hf_config._name_or_path``.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+from bigrabbit.mm.processors.deepseek_v4 import IMAGE_TOKEN_ID
+from bigrabbit.models.config import (
+    CompressedTier,
+    DSV4AttentionGroupConfig,
+    ModelConfig,
+    RotaryConfig,
+)
+
+from .args import load_args
+
+
+def parse_config(hf_config: Any) -> ModelConfig:
+    model_path = getattr(hf_config, "_name_or_path", None) or getattr(
+        hf_config, "name_or_path", None
+    )
+    if not model_path:
+        raise ValueError(
+            "DeepSeek-V4 parse_config needs the checkpoint path (hf_config._name_or_path)"
+        )
+    args = load_args(model_path)
+
+    rope_scaling = {
+        "rope_type": "yarn",
+        "factor": args.rope_factor,
+        "beta_fast": args.beta_fast,
+        "beta_slow": args.beta_slow,
+        "original_max_position_embeddings": args.original_seq_len,
+    }
+
+    # Serving ceiling: the HF top-level config's max_position_embeddings (1M on V4-Flash).
+    # args.original_seq_len is yarn's PRE-scaling length (64k); the compressed tiers serve
+    # original_seq_len * rope_factor positions, so fall back to that product when a checkpoint
+    # ships only the inference/ dialect.
+    max_position = int(getattr(hf_config, "max_position_embeddings", 0) or 0)
+    if max_position <= 0:
+        max_position = int(args.original_seq_len * args.rope_factor)
+
+    vision = None
+    max_image_block = 0
+    if getattr(hf_config, "vision_n_layers", 0):
+        vision = SimpleNamespace(
+            num_hidden_layers=hf_config.vision_n_layers, hidden_size=hf_config.vision_dim,
+            num_attention_heads=hf_config.vision_n_heads, intermediate_size=hf_config.vision_inter_dim,
+            patch_size=hf_config.vision_patch_size, downsample_ratio=hf_config.vision_downsample_ratio,
+            rope_theta=hf_config.vision_rope_theta, max_tokens=hf_config.vision_max_n_token,
+        )
+        # The native resize budgets three leading alignment pads; only START..END is indivisible.
+        max_image_block = (vision.max_tokens - 5) // 4 * 4 + 2
+
+    return ModelConfig(
+        num_layers=args.n_layers,
+        num_qo_heads=args.n_heads,
+        num_kv_heads=1,  # MLA: a single shared latent KV head (K == V)
+        head_dim=args.head_dim,
+        hidden_size=args.dim,
+        vocab_size=args.vocab_size,
+        intermediate_size=args.moe_inter_dim,
+        hidden_act="silu",
+        rms_norm_eps=args.norm_eps,
+        tie_word_embeddings=False,
+        rotary_config=RotaryConfig(
+            head_dim=args.head_dim,
+            rotary_dim=args.rope_head_dim,
+            max_position=max_position,
+            base=args.rope_theta,
+            scaling=rope_scaling,
+        ),
+        num_experts=args.n_routed_experts,
+        num_experts_per_tok=args.n_activated_experts,
+        moe_intermediate_size=args.moe_inter_dim,
+        norm_topk_prob=True,
+        model_type="deepseek_v4",
+        architectures=["DeepseekV4ForCausalLM"],
+        vision_config=vision,
+        image_token_id=IMAGE_TOKEN_ID if vision else None,
+        max_image_block_tokens=max_image_block,
+        moe_enabled=True,
+        expert_quant="ds_fp4",
+        # The modules build their block-FP8 attention and shared-expert linears themselves;
+        # these declare it for the precision report.
+        attn_quant="fp8_block",
+        shared_expert_quant="fp8_block",
+        # NB: DSV4 has MoE on every layer (no dense-replace) and reads its routing /
+        # shared-expert / scaling config from dsv4_args, so the generic DeepSeek-family
+        # MoE ModelConfig fields (first_k_dense_replace / n_shared_experts /
+        # routed_scaling_factor) are intentionally not set here.
+        attn_sm_scale=args.head_dim**-0.5,
+        dsv4_args=args,
+        # Declares attn_type=DSV4 for the backend capability matrix (auto resolves to
+        # dsv4_sparse, anything else is rejected at config time) and the pool layout: every
+        # compressed layer owns its KV (CSA ratio 4 with overlapping blocks and its own
+        # indexer keys, HCA ratio 128).
+        attention_groups=(
+            DSV4AttentionGroupConfig(
+                name="dsv4",
+                layer_ids=tuple(range(args.n_layers)),
+                num_kv_heads=1,  # MLA-style shared latent (K == V)
+                head_dim=args.head_dim,
+                sliding_window=args.window_size,
+                compressed=tuple(
+                    CompressedTier(layer, ratio, args.head_dim, 2 * ratio if ratio == 4 else ratio, ratio == 4)
+                    for layer, ratio in enumerate(args.compress_ratios[: args.n_layers]) if ratio
+                ),
+                index=tuple(
+                    CompressedTier(layer, 4, args.index_head_dim, 8, True)
+                    for layer, ratio in enumerate(args.compress_ratios[: args.n_layers]) if ratio == 4
+                ),
+            ),
+        ),
+    )
+
+
+__all__ = ["parse_config"]

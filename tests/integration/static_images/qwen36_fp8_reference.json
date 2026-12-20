@@ -1,0 +1,91 @@
+{
+  "checkpoint": "Qwen/Qwen3.6-35B-A3B-FP8",
+  "revision": "c653bba46dfa06e9658dcc0b0dc87fe4685f14a2",
+  "versions": {
+    "transformers": "5.27.0",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "Pillow": "12.1.1",
+    "tokenizers": "0.23.3"
+  },
+  "counts": {
+    "text": 25,
+    "square": 91,
+    "wide": 227,
+    "tall": 227,
+    "odd": 219,
+    "two": 293
+  },
+  "device": "cpu",
+  "dequantize_fp8": true,
+  "template": {
+    "enable_thinking": false
+  },
+  "greedy": {
+    "left_red": {
+      "prefix": " red",
+      "steps": [
+        {
+          "top_ids": [
+            2438,
+            1114
+          ],
+          "margin": 1.875
+        }
+      ],
+      "decoded": " red"
+    },
+    "left_blue": {
+      "prefix": " blue",
+      "steps": [
+        {
+          "top_ids": [
+            6105,
+            11855
+          ],
+          "margin": 2.375
+        }
+      ],
+      "decoded": " blue"
+    },
+    "first_red": {
+      "prefix": "red",
+      "steps": [
+        {
+          "top_ids": [
+            1114,
+            11855
+          ],
+          "margin": 11.125
+        }
+      ],
+      "decoded": "red"
+    },
+    "first_blue": {
+      "prefix": "blue",
+      "steps": [
+        {
+          "top_ids": [
+            11855,
+            1114
+          ],
+          "margin": 8.75
+        }
+      ],
+      "decoded": "blue"
+    },
+    "suit": {
+      "prefix": " orange",
+      "steps": [
+        {
+          "top_ids": [
+            18016,
+            2438
+          ],
+          "margin": 3.625
+        }
+      ],
+      "decoded": " orange"
+    }
+  }
+}

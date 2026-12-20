@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Syntax errors and undefined names only.
+      - run: uvx ruff@0.17.3 check --select E9,F63,F7,F82 .
+
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      PYTHONPATH: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      # Hosted runners have no GPU and no CUDA toolkit: install the CPU torch build and the
+      # runtime dependencies, but not the package, so the native extensions are not
+      # compiled. The GPU-free subset below does not import them.
+      - name: Install dependencies
+        run: |
+          uv venv
+          uv pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.11,<2.12"
+          python3 -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > deps.txt
+          uv pip install -r deps.txt pytest
+      # The two deselected tests resolve the FlashInfer attention backend, which cannot be
+      # imported without a CUDA build of torch.
+      - name: GPU-free tests
+        run: >
+          .venv/bin/python -m pytest tests -q -m "not slow and not needs_weights"
+          --deselect tests/e2e
+          --deselect tests/engine/test_cache_budget.py::test_adjust_config_defaults_moe_cache_auto_for_auto_resolved_offload_backend
+          --deselect tests/moe/test_offload.py::test_adjust_config_converts_moe_cache_rate_to_cache_size
+      - name: Safety integration tests
+        run: .venv/bin/python -m pytest tests/integration/safety -q -m "not slow and not needs_weights"

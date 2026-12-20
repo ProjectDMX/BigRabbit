@@ -1,0 +1,18 @@
+[
+  {"id": "arithmetic_product", "category": "arithmetic", "prompt": "Compute (37 * 24) - 159. Return only the integer.", "expected": "729"},
+  {"id": "arithmetic_fraction", "category": "arithmetic", "prompt": "What is three quarters of 180, plus 18? Return only the integer.", "expected": "153"},
+  {"id": "arithmetic_change", "category": "arithmetic", "prompt": "Three notebooks cost 17 dollars each and five pens cost 4 dollars each. If I pay 100 dollars, how many dollars of change do I receive? Return only the integer.", "expected": "29"},
+  {"id": "arithmetic_multiples", "category": "arithmetic", "prompt": "Sum all positive multiples of 3 that are at most 30. Return only the integer.", "expected": "165"},
+  {"id": "string_reverse", "category": "string", "prompt": "Reverse the characters of stressed. Return only the resulting lowercase word, without quotes.", "expected": "desserts"},
+  {"id": "string_rotation", "category": "string", "prompt": "Rotate abcdefg two positions to the right, moving the last two characters to the front without changing their order. Return only the resulting string, without quotes.", "expected": "fgabcde"},
+  {"id": "string_slice", "category": "string", "prompt": "In Python, s = 'abracadabra'. What string is s[1:9:2]? Return only the resulting string, without quotes.", "expected": "baaa"},
+  {"id": "string_replace", "category": "string", "prompt": "In Python, what string does 'banana'.replace('na', 'X') return? Return only the resulting string, without quotes.", "expected": "baXX"},
+  {"id": "list_median", "category": "list", "prompt": "What is the median of the five integers [-4, 9, 1, 7, 1]? Return only the integer.", "expected": "1"},
+  {"id": "list_odd_squares", "category": "list", "prompt": "From [-3, -2, -1, 0, 1, 2, 3], keep only odd integers, square each retained integer, and sum the squares. Return only the integer.", "expected": "20"},
+  {"id": "list_stable_unique", "category": "list", "prompt": "Remove repeated letters from the sequence c, a, c, b, a, d, b while keeping each letter's first occurrence in its original order. Concatenate the remaining letters. Return only that string, without quotes or separators.", "expected": "cabd"},
+  {"id": "list_filter_map", "category": "list", "prompt": "From [12, 5, 18, 7, 24, 9], keep values divisible by 6, halve each retained value, and sum the results. Return only the integer.", "expected": "27"},
+  {"id": "code_loop", "category": "code_reasoning", "prompt": "What integer does this Python code print? Return only the integer.\n\ntotal = 0\nfor i in range(1, 9):\n    total += i if i % 2 == 0 else -i\nprint(total)", "expected": "4"},
+  {"id": "code_copy", "category": "code_reasoning", "prompt": "What integer does this Python code print? Return only the integer.\n\na = [1, 2]\nb = a[:]\nb.append(3)\nprint(10 * len(a) + len(b))", "expected": "23"},
+  {"id": "code_recursion", "category": "code_reasoning", "prompt": "What integer does this Python code print? Return only the integer.\n\ndef f(n):\n    if n < 2:\n        return 1\n    return n * f(n - 2)\n\nprint(f(7))", "expected": "105"},
+  {"id": "code_comprehension", "category": "code_reasoning", "prompt": "What integer does this Python code print? Return only the integer.\n\na = [1, 2, 3]\nb = [n * n for n in a if n != 2]\nprint(sum(b) + len(a))", "expected": "13"}
+]

@@ -1,0 +1,351 @@
+"""Reasoning-content parsing for OpenAI-compatible responses.
+
+Separates a model completion into ``reasoning_content`` (the ``<think>…</think>``
+block) and ``content`` (everything else), running *before* the tool-call parser
+just like SGLang's ``serving_chat`` does. Adapted from SGLang's
+``python/sglang/srt/parser/reasoning_parser.py`` and trimmed to what BigRabbit's
+text-only edge models need.
+
+DeepSeek-V4 / V3.2 inject the opening ``<think>`` at the generation prompt, so
+the model output *starts inside* the reasoning block and only ever emits the
+closing ``</think>`` (see ``tokenizer/tokenize.py``). When
+thinking is active the caller must construct the parser with
+``force_reasoning=True`` so the leading text is attributed to reasoning. The
+model also sometimes skips ``</think>`` and jumps straight to the ``｜DSML｜``
+tool block; ``tool_start_token`` ends reasoning at the first DSML marker and
+preserves the block for the tool-call parser.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple, Type
+
+# DeepSeek-V4 / V3.2 protocol special-token strings. The detokenizer decodes with
+# skip_special_tokens=False (so the DSML tool markers survive for the tool parser),
+# which means BOS/EOS and the think tags can leak into the text. The reasoning and
+# tool parsers strip <think>/</think> and the DSML block themselves; this set is the
+# residual cleanup applied to the final content / reasoning fields.
+BOS_TOKEN = "<｜begin▁of▁sentence｜>"
+EOS_TOKEN = "<｜end▁of▁sentence｜>"
+THINK_START_TOKEN = "<think>"
+THINK_END_TOKEN = "</think>"
+DSML_TOKEN = "｜DSML｜"
+
+DSV4_SPECIAL_TOKENS: List[str] = [
+    BOS_TOKEN,
+    EOS_TOKEN,
+    THINK_START_TOKEN,
+    THINK_END_TOKEN,
+]
+
+
+def strip_special_tokens(text: str, tokens: List[str]) -> str:
+    """Remove special-token strings that leaked through the decode.
+
+    Empty entries in ``tokens`` are ignored so they cannot corrupt the text.
+    """
+    for token in tokens:
+        if token:
+            text = text.replace(token, "")
+    return text
+
+
+
+
+@dataclass
+class ReasoningParseResult:
+    """Result of (incremental or one-shot) reasoning extraction."""
+
+    reasoning_text: str = ""
+    normal_text: str = ""
+
+
+class BaseReasoningParser:
+    """One-shot and streaming reasoning extraction.
+
+    Args:
+        think_start_token: Opening reasoning marker (e.g. ``<think>``).
+        think_end_token: Closing reasoning marker (e.g. ``</think>``).
+        force_reasoning: If True, the completion is assumed to *start* inside a
+            reasoning block even when no opening marker is emitted (the dsv4
+            implicit-open convention).
+        stream_reasoning: If True, reasoning is streamed incrementally; if False,
+            it is buffered until the closing marker.
+        tool_start_token: Optional marker that ends reasoning without a closing
+            ``think_end_token`` (the block is preserved in ``normal_text``).
+    """
+
+    # Max bytes a suspected tool block is held while waiting for a possible later
+    # </think> that would reclaim it as reasoning. Short quoted markers stay
+    # recoverable; anything longer commits to "real tool call" and streams live.
+    TOOL_HOLD_MAX = 512
+
+    def __init__(
+        self,
+        think_start_token: str,
+        think_end_token: str,
+        force_reasoning: bool = False,
+        stream_reasoning: bool = True,
+        tool_start_token: Optional[str] = None,
+    ) -> None:
+        self.think_start_token = think_start_token
+        self.think_end_token = think_end_token
+        self.tool_start_token = tool_start_token
+        self.force_reasoning = force_reasoning
+        self.stream_reasoning = stream_reasoning
+
+        self._in_reasoning = force_reasoning
+        self._buffer = ""
+        self._stripped_think_start = False
+
+    def detect_and_parse(self, text: str) -> ReasoningParseResult:
+        """One-shot parse of a complete completion."""
+        in_reasoning = self._in_reasoning or self.think_start_token in text
+        if not in_reasoning:
+            return ReasoningParseResult(normal_text=text)
+
+        processed_text = text.replace(self.think_start_token, "").strip()
+
+        if self.think_end_token not in processed_text:
+            # No closing </think>. If a tool block starts, reasoning ends there
+            # and the block stays in normal_text for the tool-call parser.
+            if (
+                self.tool_start_token is not None
+                and self.tool_start_token in processed_text
+            ):
+                tool_idx = processed_text.find(self.tool_start_token)
+                return ReasoningParseResult(
+                    reasoning_text=processed_text[:tool_idx].strip(),
+                    normal_text=processed_text[tool_idx:],
+                )
+            # Otherwise reasoning was truncated before the end marker.
+            return ReasoningParseResult(reasoning_text=processed_text)
+
+        reasoning_text, normal_text = processed_text.split(self.think_end_token, 1)
+        return ReasoningParseResult(
+            reasoning_text=reasoning_text, normal_text=normal_text.strip()
+        )
+
+    def parse_streaming_increment(self, new_text: str) -> ReasoningParseResult:
+        """Incremental parse.
+
+        Chunks are detokenizer deltas (roughly token-aligned). A marker's leading
+        ``<`` may arrive glued to preceding text in one token (e.g. ``.<`` before
+        ``｜DSML｜tool_calls>``), so we hold back any trailing *partial* of a
+        tracked token (see ``_split_trailing_partial``) and reassemble it on the
+        next chunk rather than streaming it out and losing the marker boundary.
+        """
+        self._buffer += new_text
+        current_text = self._buffer
+
+        # Strip an explicit opening <think> if a complete one is present.
+        if not self._stripped_think_start and self.think_start_token in current_text:
+            current_text = current_text.replace(self.think_start_token, "", 1)
+            self._stripped_think_start = True
+            self._in_reasoning = True
+
+        # A complete </think> ends reasoning and WINS over any tool marker -- this
+        # is what keeps a ｜DSML｜ literal quoted inside reasoning as reasoning.
+        if self._in_reasoning and self.think_end_token in current_text:
+            end_idx = current_text.find(self.think_end_token)
+            self._buffer = ""
+            self._in_reasoning = False
+            return ReasoningParseResult(
+                reasoning_text=current_text[:end_idx].rstrip(),
+                normal_text=current_text[end_idx + len(self.think_end_token) :],
+            )
+
+        # A complete tool marker while still reasoning => the model skipped
+        # </think>. HOLD from the marker (stream the reasoning before it) and keep
+        # buffering; a later </think> reclaims it as reasoning, else flush() emits
+        # the held block as content for the tool-call parser. The hold is BOUNDED:
+        # past TOOL_HOLD_MAX the block is almost certainly a real tool call (not a
+        # quoted marker inside reasoning), so commit "reasoning ended here" and
+        # release it live — otherwise a long tool call streams nothing until
+        # end-of-generation and trips client idle timeouts (codex: 300s).
+        if self._in_reasoning and self.tool_start_token and self.tool_start_token in current_text:
+            tool_idx = current_text.find(self.tool_start_token)
+            self._buffer = current_text[tool_idx:]
+            if len(self._buffer) > self.TOOL_HOLD_MAX:
+                held = self._buffer
+                self._buffer = ""
+                self._in_reasoning = False
+                return ReasoningParseResult(
+                    reasoning_text=current_text[:tool_idx], normal_text=held
+                )
+            return ReasoningParseResult(reasoning_text=current_text[:tool_idx])
+
+        # No complete marker. Hold back any trailing partial of a tracked token so
+        # a marker split across chunks -- e.g. its leading '<' glued to preceding
+        # text as one token (".<", "><") -- is reassembled on the next chunk.
+        safe, held = self._split_trailing_partial(current_text)
+        self._buffer = held
+        if self._in_reasoning and not self.stream_reasoning:
+            self._buffer = current_text  # accumulate until the closing marker
+            return ReasoningParseResult()
+        if self._in_reasoning:
+            return ReasoningParseResult(reasoning_text=safe)
+        return ReasoningParseResult(normal_text=safe)
+
+    def _split_trailing_partial(self, text: str) -> tuple[str, str]:
+        """Split off the longest suffix of ``text`` that is a *proper* prefix of a
+        tracked token, returning ``(safe, held)``. Lets a marker whose leading
+        characters are glued to preceding text reassemble on the next chunk
+        instead of being streamed out and breaking marker detection."""
+        tokens = [self.think_end_token]
+        if not self._stripped_think_start:
+            tokens.append(self.think_start_token)
+        if self.tool_start_token:
+            tokens.append(self.tool_start_token)
+        best = 0
+        for tok in tokens:
+            for k in range(min(len(tok) - 1, len(text)), best, -1):
+                if text.endswith(tok[:k]):
+                    best = k
+                    break
+        if best == 0:
+            return text, ""
+        return text[:-best], text[-best:]
+
+    def flush(self) -> ReasoningParseResult:
+        """Drain any residue left in the buffer at end-of-stream.
+
+        A held tool block (the model skipped </think> and ran straight into the
+        ｜DSML｜ block) is attributed to content so the tool-call parser sees it;
+        any other residue is attributed by the current reasoning state (a
+        truncated </think> prefix stays reasoning; a trailing '<' of normal
+        content stays content). Without this, text stuck in the prefix buffer or
+        a held block would be silently dropped from the streamed response.
+        """
+        buf = self._buffer
+        self._buffer = ""
+        if not buf:
+            return ReasoningParseResult()
+        if self.tool_start_token and buf.lstrip().startswith(self.tool_start_token):
+            self._in_reasoning = False
+            return ReasoningParseResult(normal_text=buf)
+        if self._in_reasoning:
+            return ReasoningParseResult(reasoning_text=buf)
+        return ReasoningParseResult(normal_text=buf)
+
+
+class DeepSeekV32ReasoningParser(BaseReasoningParser):
+    """Reasoning parser for DeepSeek-V4 and DeepSeek-V3.2 (same ``<think>`` +
+    ``｜DSML｜`` protocol). ``force_reasoning`` defaults to True because these
+    checkpoints start their output inside the reasoning block."""
+
+    def __init__(
+        self, force_reasoning: bool = True, stream_reasoning: bool = True
+    ) -> None:
+        super().__init__(
+            think_start_token=THINK_START_TOKEN,
+            think_end_token=THINK_END_TOKEN,
+            force_reasoning=force_reasoning,
+            stream_reasoning=stream_reasoning,
+            # First DSML structural marker (tool_calls / function_calls / invoke)
+            # ends reasoning when </think> was skipped.
+            tool_start_token=f"<{DSML_TOKEN}",
+        )
+
+
+
+class ThinkReasoningParser(BaseReasoningParser):
+    """Generic ``<think>``/``</think>`` reasoning parser for models that wrap their
+    chain-of-thought in think tags (Qwen3/3.5, GLM-4.x, MiniMax-M2). No DSML tool
+    marker — reasoning ends at ``</think>``.
+
+    Assumes the model closes ``</think>`` before any tool call. These families do
+    so in well-formed thinking mode; unlike dsv4 there is no ``tool_start_token``
+    fallback, so a (malformed) turn that skips ``</think>`` and runs straight into
+    a tool call would fold that block into reasoning. Add a family-appropriate
+    ``tool_start_token`` (as ``DeepSeekV32ReasoningParser`` does) if that surfaces.
+    """
+
+    def __init__(self, force_reasoning: bool = False, stream_reasoning: bool = True) -> None:
+        super().__init__(
+            think_start_token=THINK_START_TOKEN,
+            think_end_token=THINK_END_TOKEN,
+            force_reasoning=force_reasoning,
+            stream_reasoning=stream_reasoning,
+        )
+
+
+class Qwen4ReasoningParser(ThinkReasoningParser):
+    def parse_token(self, text: str, is_control: bool) -> ReasoningParseResult:
+        if not self._in_reasoning:
+            return ReasoningParseResult(normal_text=text)
+        if is_control and text == self.think_end_token:
+            self._in_reasoning = False
+            text, self._buffer = self._buffer, ""
+        elif not self.stream_reasoning:
+            self._buffer += text
+            return ReasoningParseResult()
+        return ReasoningParseResult(reasoning_text=text)
+
+    def detect_and_parse(self, text: str) -> ReasoningParseResult:
+        # A string-only caller has supplied ordinary text, with no sampled control IDs.
+        return self.parse_token(text, False)
+
+
+
+
+class ReasoningParser:
+    """Wraps a reasoning detector for streaming and non-streaming use."""
+
+    ReasoningParserEnum: Dict[str, Type[BaseReasoningParser]] = {
+        "deepseekv32": DeepSeekV32ReasoningParser,
+        "qwen3": ThinkReasoningParser,
+        "qwen4": Qwen4ReasoningParser,
+        "glm": ThinkReasoningParser,
+    }
+
+    def __init__(
+        self,
+        reasoning_parser: str,
+        force_reasoning: bool = True,
+        stream_reasoning: bool = True,
+    ) -> None:
+        parser_class = self.ReasoningParserEnum.get(reasoning_parser)
+        if parser_class is None:
+            raise ValueError(f"Unsupported reasoning_parser: {reasoning_parser}")
+        self.detector = parser_class(
+            force_reasoning=force_reasoning, stream_reasoning=stream_reasoning
+        )
+
+    def parse_non_stream(self, full_text: str) -> Tuple[str, str]:
+        """Return ``(reasoning_text, normal_text)`` for a complete completion."""
+        result = self.detector.detect_and_parse(full_text)
+        return result.reasoning_text, result.normal_text
+
+    def parse_stream_chunk(self, chunk_text: str, is_control: bool = False) -> Tuple[str, str]:
+        """Return ``(reasoning_delta, normal_delta)`` for one streaming chunk."""
+        parse_token = getattr(self.detector, "parse_token", None)
+        if parse_token:
+            result = parse_token(chunk_text, is_control)
+        else:
+            result = self.detector.parse_streaming_increment(chunk_text)
+        return result.reasoning_text, result.normal_text
+
+    def flush(self) -> Tuple[str, str]:
+        """Drain buffered residue at end-of-stream as ``(reasoning_delta, normal_delta)``."""
+        result = self.detector.flush()
+        return result.reasoning_text, result.normal_text
+
+
+def build_reasoning_parser(config, prompt: str) -> Optional[ReasoningParser]:
+    """Construct the configured reasoning parser, or ``None`` when the server has
+    no reasoning parser set. It starts inside the reasoning block exactly when
+    ``prompt`` -- this request's rendered prompt -- ends by opening one: the
+    template pre-opened it, so the model emits only the closing marker."""
+    name = getattr(config, "reasoning_parser", None)
+    if not name:
+        return None
+    # The detector owns its opener; a parser built closed reads it.
+    opener = ReasoningParser(name, force_reasoning=False).detector.think_start_token.strip()
+    return ReasoningParser(
+        name, force_reasoning=bool(opener) and prompt.rstrip().endswith(opener)
+    )
+
+
+SUPPORTED_REASONING_PARSERS = list(ReasoningParser.ReasoningParserEnum.keys())

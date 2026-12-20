@@ -1,0 +1,72 @@
+BigRabbit
+Modifications Copyright 2026 Froot Lab @ UMD, Prof. Lin Yang @ UCLA
+
+BigRabbit is derived from FreeToken (https://github.com/FlashML-org/FreeToken),
+developed by the FlashML team. Copyright 2026 FreeToken Authors.
+FreeToken and the BigRabbit modifications are distributed under the
+Apache License, Version 2.0.
+
+The BigRabbit authors modified the package, CLI, on-disk formats, batching,
+prefix and KV caching, model support and speculative decoding. The row store
+(kernel/csrc/row_store/row_store_ext.cpp) adapts upstream revision cc56b6bd
+(#311, #548, #588, #603). The projector layouts in models/glm5_next/mmproj.py
+and models/qwen_vl/gguf.py adapt upstream glm5_next/gguf.py and
+models/qwen3_vl/gguf.py, respectively.
+
+FreeToken itself builds on code and designs from mini-sglang, SGLang, vLLM,
+FlashInfer, flash-linear-attention, LightLLM and llama.cpp; see their
+respective licenses.
+
+Third-party code
+----------------
+The files below are adapted from other open-source projects and keep the
+original notices in their headers.
+
+- flash-linear-attention (MIT, Copyright (c) 2023-2026 Songlin Yang, Yu Zhang,
+  Zhiyuan Li): python/bigrabbit/kernel/fla/, with its license in
+  python/bigrabbit/kernel/fla/LICENSE. kernel/fla/layernorm_gated.py is Tri
+  Dao's kernel (Copyright (c) 2024) as carried by flash-linear-attention and
+  SGLang.
+- vLLM (Apache-2.0, Copyright contributors to the vLLM project):
+  server/anthropic_models.py, kernel/triton/hc.py, kernel/triton/qsa/, the
+  top-k path of kernel/triton/sampling.py, kernel/triton/causal_conv1d_triton.py,
+  kernel/triton/moe_align.py, and kernel/triton/gdn_replay.py (from the
+  ReplaySSM fork of vLLM, a84849410ab5).
+- SGLang (Apache-2.0, Copyright contributors to the SGLang project):
+  kernel/triton/host_rows.py, kernel/triton/norm.py, kernel/triton/dsv4/rope.py,
+  the layout helpers in moe/nvfp4_backends.py, and kernel/fla/layernorm_gated.py.
+- LightLLM (Apache-2.0): kernel/triton/rope.py.
+- Qwen/Qwen4-35B-A3B (Apache-2.0): third_party/qwen4/encoding_qwen4.py.
+  The source revision and original license are in third_party/qwen4/VERSION
+  and third_party/qwen4/LICENSE.
+- DeepSeek-V4-Flash-Vision-Exp (MIT, Copyright (c) 2023 DeepSeek)
+  provides the reference for models/deepseek_v4/vision_tower.py and the
+  pixel preprocessing in mm/processors/deepseek_v4_image.py. Its license is
+  in third_party/licenses/DeepSeek-Vision-LICENSE.txt.
+- NVIDIA NCCL (BSD-3-Clause, Copyright (c) 2015-2021 NVIDIA CORPORATION):
+  kernel/csrc/include/bigrabbit/nccl227.h, with its license in
+  third_party/licenses/NCCL-LICENSE.txt.
+- llama.cpp / ggml (MIT, Copyright (c) 2023-2026 The ggml authors): the Q4_0
+  and MXFP4 CPU kernels in kernel/csrc/cpu_moe/cpu_moe_ext.cpp, with its license
+  in third_party/licenses/llama.cpp-LICENSE.txt.
+- DMI (Apache-2.0, ProjectDMX) supplies the native transport in
+  third_party/dmi/ring/. BigRabbit uses the in-process part of the upstream
+  bindings.cpp and exposes the head layout constants. The extra hook
+  describes packed QSA observations. See VERSION, LICENSE and bigrabbit.patch.
+- ProjectDMX SafeServe (Apache-2.0), host runtime and policies in
+  third_party/safeserve/ and Flash-Next probe heads under guards/.
+  BigRabbit adapts package imports, human review, replay attribution,
+  refusal filtering, the drift readout and the turn gate for original token frames.
+  See VERSION, LICENSE and bigrabbit.patch in that directory.
+- ProjectDMX MISO (Apache-2.0), ProbeWorker and scorers under
+  third_party/miso/. The consumer accepts committed inputs and delivers
+  in-graph logit columns in bulk. The inline head loads independently of the
+  catalog. The governor omits a type annotation for the optional shrinker.
+  See VERSION, LICENSE and bigrabbit.patch in that directory. Its LCF
+  scorer credits LCF-LLM (8f5f486, MIT, copyright 2026 Nay Myat Min,
+  Long H. Pham and Jun Sun), with its license in third_party/licenses/LCF-LLM-LICENSE.txt.
+- DMI-BigRabbit-Integration (Apache-2.0, copyright 2026 ProjectDMX
+  contributors) supplies the request layouts in third_party/dmi_bigrabbit/.
+  See its VERSION, LICENSE and NOTICE.
+
+Paths are relative to python/bigrabbit/ unless given in full.

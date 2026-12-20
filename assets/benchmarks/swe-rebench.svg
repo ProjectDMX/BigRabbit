@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="323" role="img" aria-labelledby="title">
+<title id="title">SWE-rebench decode throughput by GPU and GGUF quantization. Ratios compare BigRabbit with Strata 0.2.11.</title>
+<style>
+  text {font: 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:#202632;font-variant-numeric:tabular-nums}
+  .sub {fill:#566474}
+  .big {fill:#bd4219}
+  .lead {fill:#ee6638}
+  .second {fill:#a7b5c4}
+  .grid {fill:#e5eaf0}
+  .base {fill:#cbd5df}
+  .semibold {font-weight:600}
+  @media (prefers-color-scheme: dark) {
+    text {fill:#eff3fa}
+    .sub {fill:#acbbcc}
+    .big {fill:#ff9b77}
+    .lead {fill:#ff936e}
+    .second {fill:#778b9e}
+    .grid {fill:#273342}
+    .base {fill:#3f4b59}
+  }
+  .title {font-size:16px;font-weight:600}
+  .memory {font-size:13px;font-weight:400}
+  .axis {font-size:12px;text-anchor:end}
+  .value {font-size:13px;text-anchor:middle}
+  .variant {font-size:13px;text-anchor:middle}
+  .ratio {font-size:14px;font-weight:600;text-anchor:middle}
+  .column {overflow:visible}
+  @media(max-width:770px){
+    .value,.variant {font-size:12px}
+    .ratio {font-size:13px}
+  }
+  @media(max-width:370px){
+    .value,.variant,.axis {font-size:12px}
+  }
+</style>
+<rect x="0" y="3" width="12" height="12" rx="2" class="lead"/><text class="semibold" x="19" y="14">BigRabbit</text>
+<rect x="112" y="3" width="12" height="12" rx="2" class="second"/><text x="131" y="14">Strata 0.2.11</text>
+<text x="100%" text-anchor="end" class="sub" y="14">Aggregate decode · tok/s ↑</text>
+<svg x="0" y="39" width="100%" height="281" class="column">
+<svg x="32" width="calc(100% - 32px)" height="100%" class="column">
+<svg x="0%" width="31.6%" height="100%" class="column">
+<text class="title" x="50%" y="15" text-anchor="middle">RTX 4090<tspan class="sub memory" dx="8">24 GB</tspan></text>
+<rect x="0" y="233" width="100%" height="1" class="base"/>
+<text x="-10" y="237" class="axis sub">0</text>
+<rect x="0" y="189" width="100%" height="1" class="grid"/>
+<text x="-10" y="193" class="axis sub">100</text>
+<rect x="0" y="145" width="100%" height="1" class="grid"/>
+<text x="-10" y="149" class="axis sub">200</text>
+<rect x="0" y="101" width="100%" height="1" class="grid"/>
+<text x="-10" y="105" class="axis sub">300</text>
+<rect x="0" y="57" width="100%" height="1" class="grid"/>
+<text x="-10" y="61" class="axis sub">400</text>
+<rect x="5.087%" width="10.8%" y="156.04" height="76.96" rx="2" class="lead"/>
+<text x="10.487%" y="150.04" class="value big semibold">175</text>
+<rect x="17.447%" width="10.8%" y="169.18" height="63.82" rx="2" class="second"/>
+<text x="22.847%" y="163.18" class="value sub">145</text>
+<text x="16.667%" y="254" class="variant">IQ2_XS</text>
+<text class="ratio big" x="16.667%" y="274">1.21×</text>
+<rect x="38.420%" width="10.8%" y="167.22" height="65.78" rx="2" class="lead"/>
+<text x="43.820%" y="161.22" class="value big semibold">149</text>
+<rect x="50.780%" width="10.8%" y="177.58" height="55.42" rx="2" class="second"/>
+<text x="56.180%" y="171.58" class="value sub">126</text>
+<text x="50.000%" y="254" class="variant">IQ3_XXS</text>
+<text class="ratio big" x="50.000%" y="274">1.19×</text>
+<rect x="71.753%" width="10.8%" y="179.50" height="53.50" rx="2" class="lead"/>
+<text x="77.153%" y="173.50" class="value big semibold">122</text>
+<rect x="84.113%" width="10.8%" y="190.63" height="42.37" rx="2" class="second"/>
+<text x="89.513%" y="184.63" class="value sub">96</text>
+<text x="83.333%" y="254" class="variant">IQ4_XS</text>
+<text class="ratio big" x="83.333%" y="274">1.26×</text>
+</svg></svg></svg>
+<svg x="0" y="39" width="100%" height="281" class="column">
+<svg x="32" width="calc(100% - 32px)" height="100%" class="column">
+<svg x="34.2%" width="31.6%" height="100%" class="column">
+<text class="title" x="50%" y="15" text-anchor="middle">RTX 5090<tspan class="sub memory" dx="8">32 GB</tspan></text>
+<rect x="0" y="233" width="100%" height="1" class="base"/>
+<rect x="0" y="189" width="100%" height="1" class="grid"/>
+<rect x="0" y="145" width="100%" height="1" class="grid"/>
+<rect x="0" y="101" width="100%" height="1" class="grid"/>
+<rect x="0" y="57" width="100%" height="1" class="grid"/>
+<rect x="5.087%" width="10.8%" y="48.30" height="184.70" rx="2" class="lead"/>
+<text x="10.487%" y="42.30" class="value big semibold">420</text>
+<rect x="17.447%" width="10.8%" y="105.62" height="127.38" rx="2" class="second"/>
+<text x="22.847%" y="99.62" class="value sub">290</text>
+<text x="16.667%" y="254" class="variant">IQ2_XS</text>
+<text class="ratio big" x="16.667%" y="274">1.45×</text>
+<rect x="38.420%" width="10.8%" y="71.79" height="161.21" rx="2" class="lead"/>
+<text x="43.820%" y="65.79" class="value big semibold">366</text>
+<rect x="50.780%" width="10.8%" y="117.84" height="115.16" rx="2" class="second"/>
+<text x="56.180%" y="111.84" class="value sub">262</text>
+<text x="50.000%" y="254" class="variant">IQ3_XXS</text>
+<text class="ratio big" x="50.000%" y="274">1.40×</text>
+<rect x="71.753%" width="10.8%" y="123.23" height="109.77" rx="2" class="lead"/>
+<text x="77.153%" y="117.23" class="value big semibold">249</text>
+<rect x="84.113%" width="10.8%" y="131.20" height="101.80" rx="2" class="second"/>
+<text x="89.513%" y="125.20" class="value sub">231</text>
+<text x="83.333%" y="254" class="variant">IQ4_XS</text>
+<text class="ratio big" x="83.333%" y="274">1.08×</text>
+</svg></svg></svg>
+<svg x="0" y="39" width="100%" height="281" class="column">
+<svg x="32" width="calc(100% - 32px)" height="100%" class="column">
+<svg x="68.4%" width="31.6%" height="100%" class="column">
+<text class="title" x="50%" y="15" text-anchor="middle">RTX A6000<tspan class="sub memory" dx="8">48 GB</tspan></text>
+<rect x="0" y="233" width="100%" height="1" class="base"/>
+<rect x="0" y="189" width="100%" height="1" class="grid"/>
+<rect x="0" y="145" width="100%" height="1" class="grid"/>
+<rect x="0" y="101" width="100%" height="1" class="grid"/>
+<rect x="0" y="57" width="100%" height="1" class="grid"/>
+<rect x="5.087%" width="10.8%" y="82.81" height="150.19" rx="2" class="lead"/>
+<text x="10.487%" y="76.81" class="value big semibold">341</text>
+<rect x="17.447%" width="10.8%" y="143.62" height="89.38" rx="2" class="second"/>
+<text x="22.847%" y="137.62" class="value sub">203</text>
+<text x="16.667%" y="254" class="variant">IQ2_XS</text>
+<text class="ratio big" x="16.667%" y="274">1.68×</text>
+<rect x="38.420%" width="10.8%" y="83.87" height="149.13" rx="2" class="lead"/>
+<text x="43.820%" y="77.87" class="value big semibold">339</text>
+<rect x="50.780%" width="10.8%" y="147.54" height="85.46" rx="2" class="second"/>
+<text x="56.180%" y="141.54" class="value sub">194</text>
+<text x="50.000%" y="254" class="variant">IQ3_XXS</text>
+<text class="ratio big" x="50.000%" y="274">1.75×</text>
+<rect x="71.753%" width="10.8%" y="111.30" height="121.70" rx="2" class="lead"/>
+<text x="77.153%" y="105.30" class="value big semibold">277</text>
+<rect x="84.113%" width="10.8%" y="154.18" height="78.82" rx="2" class="second"/>
+<text x="89.513%" y="148.18" class="value sub">179</text>
+<text x="83.333%" y="254" class="variant">IQ4_XS</text>
+<text class="ratio big" x="83.333%" y="274">1.54×</text>
+</svg></svg></svg>
+</svg>

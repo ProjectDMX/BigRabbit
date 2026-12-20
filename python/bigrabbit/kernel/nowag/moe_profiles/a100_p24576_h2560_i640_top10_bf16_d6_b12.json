@@ -1,0 +1,51 @@
+{
+  "schema_version": 6,
+  "name": "a100-p24576-h2560-i640-top10-bf16-d6-b12-20261017",
+  "hardware": {
+    "backend": "cuda",
+    "device_name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": [
+      8,
+      0
+    ]
+  },
+  "shape": {
+    "num_experts": 512,
+    "physical_expert_rows": 24576,
+    "hidden_size": 2560,
+    "intermediate_size": 640,
+    "physical_intermediate_size": 640,
+    "pad_down_to_k48": false,
+    "down_input_group_start_lane": 0,
+    "assignment_layout": "word_major",
+    "structural_down": true,
+    "top_k": 10,
+    "activation_kind": "silu_mul",
+    "gate_up_input_rounding": "none",
+    "swiglu_limit": null,
+    "down_input_rounding": "none",
+    "down_norm_placement": "gate_up_epilogue",
+    "dtype": "bfloat16",
+    "group_size": 6,
+    "assignment_bits": 12,
+    "codebook_size": 4096
+  },
+  "token_buckets": [
+    {
+      "min_tokens": 65,
+      "max_tokens": 128,
+      "gate_up": {
+        "block_m": 64,
+        "block_n": 128,
+        "num_warps": 8,
+        "num_stages": 2
+      },
+      "down": {
+        "block_m": 64,
+        "block_n": 128,
+        "num_warps": 8,
+        "num_stages": 2
+      }
+    }
+  ]
+}

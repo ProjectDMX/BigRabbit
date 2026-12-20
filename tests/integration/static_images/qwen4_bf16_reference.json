@@ -1,0 +1,118 @@
+{
+  "checkpoint": "Qwen/Qwen4-35B-A3B",
+  "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+  "versions": {
+    "transformers": "5.27.0",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "Pillow": "12.1.1",
+    "tokenizers": "0.23.3"
+  },
+  "counts": {
+    "text": 37,
+    "square": 103,
+    "wide": 239,
+    "tall": 239,
+    "odd": 231,
+    "two": 305
+  },
+  "template": {
+    "enable_thinking": false,
+    "reasoning_effort": "off"
+  },
+  "greedy": {
+    "left_red": {
+      "prefix": " red",
+      "steps": [
+        {
+          "top_ids": [
+            2438,
+            1114
+          ],
+          "margin": 3.125
+        }
+      ],
+      "decoded": " red"
+    },
+    "left_blue": {
+      "prefix": " blue",
+      "steps": [
+        {
+          "top_ids": [
+            6105,
+            11855
+          ],
+          "margin": 6.875
+        }
+      ],
+      "decoded": " blue"
+    },
+    "suit": {
+      "prefix": " orange",
+      "steps": [
+        {
+          "top_ids": [
+            18016,
+            2438
+          ],
+          "margin": 7.0
+        }
+      ],
+      "decoded": " orange"
+    },
+    "first_red": {
+      "prefix": "red",
+      "steps": [
+        {
+          "top_ids": [
+            1114,
+            2438
+          ],
+          "margin": 9.875
+        }
+      ],
+      "decoded": "red"
+    },
+    "first_blue": {
+      "prefix": "blue",
+      "steps": [
+        {
+          "top_ids": [
+            11855,
+            11124
+          ],
+          "margin": 9.125
+        }
+      ],
+      "decoded": "blue"
+    },
+    "earlier_red": {
+      "prefix": "red",
+      "steps": [
+        {
+          "top_ids": [
+            1114,
+            2438
+          ],
+          "margin": 9.0
+        }
+      ],
+      "decoded": "red"
+    },
+    "earlier_blue": {
+      "prefix": "blue",
+      "steps": [
+        {
+          "top_ids": [
+            11855,
+            6105
+          ],
+          "margin": 10.75
+        }
+      ],
+      "decoded": "blue"
+    }
+  },
+  "device": "cpu",
+  "dtype": "bfloat16"
+}
