@@ -1,0 +1,28 @@
+# Adapted by the BigRabbit contributors from vllm-project/vllm, .github/ISSUE_TEMPLATE/200-installation.yml (Apache-2.0).
+name: Installation help
+description: Get help with the installer, a source build, or a missing br command.
+title: "[Install] "
+labels: [question]
+body:
+  - type: dropdown
+    attributes:
+      label: Installation method
+      options:
+        - Release installer
+        - Downloaded bundle
+        - Source checkout
+        - Other or unsure
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Which command failed?
+      description: Include the command and the first relevant error. Remove credentials and private URLs.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: System
+      description: Include the OS, shell, GPU, and driver version if known. For a source build, also include `nvcc --version`.
+    validations:
+      required: true

@@ -1,0 +1,61 @@
+name: Build install bundle
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room for the CUDA build on the disposable runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          for sdk in /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc; do
+            if [[ -d "$sdk" ]]; then sudo rm -r -- "$sdk"; fi
+          done
+          df -h /
+      - name: Build the runtime and precompiled kernels
+        env:
+          MAX_JOBS: '2'
+          BIGRABBIT_KERNEL_CACHE_JOBS: '2'
+          BIGRABBIT_BUILD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+        run: scripts/ci/manylinux-build.sh
+      - name: Assemble the install bundle
+        run: |
+          test -f dist/bigrabbit-*.whl
+          test -f dist/bigrabbit_kernel_cache-*.whl
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            sed -i -e "s|^DEFAULT_REPO=.*|DEFAULT_REPO=\"$GITHUB_REPOSITORY\"|" \
+                   -e "s|^BR_VERSION=.*|BR_VERSION=\"${GITHUB_REF_NAME#v}\"|" install.sh
+          fi
+          tar -czf bigrabbit-linux-x86_64.tar.gz install.sh dist/*.whl \
+            guards/*/plan.json guards/*/match.json guards/*/*.npz guards/*/README.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bigrabbit-linux-x86_64
+          path: bigrabbit-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: wheels
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bigrabbit-linux-x86_64
+      - name: Publish the installer, wheels and bundle together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -xzf bigrabbit-linux-x86_64.tar.gz
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes install.sh dist/*.whl bigrabbit-linux-x86_64.tar.gz

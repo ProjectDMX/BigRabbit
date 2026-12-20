@@ -1,0 +1,126 @@
+{
+  "schema_version": 5,
+  "name": "a100-80gb-pcie-d6-b12-h2560-i640-decode-20261017",
+  "hardware": {
+    "backend": "cuda",
+    "device_name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": [
+      8,
+      0
+    ]
+  },
+  "format": {
+    "dtype": "bfloat16",
+    "group_size": 6,
+    "assignment_bits": 12,
+    "codebook_size": 4096
+  },
+  "moe": [
+    {
+      "shape": {
+        "num_experts": 512,
+        "physical_expert_rows": 512,
+        "hidden_size": 2560,
+        "intermediate_size": 640,
+        "physical_intermediate_size": 640,
+        "pad_down_to_k48": false,
+        "down_input_group_start_lane": 0,
+        "assignment_layout": "word_major",
+        "structural_down": true,
+        "top_k": 10,
+        "activation_kind": "silu_mul",
+        "gate_up_input_rounding": "none",
+        "swiglu_limit": null,
+        "down_input_rounding": "none",
+        "down_norm_placement": "gate_up_epilogue"
+      },
+      "exact_token_ranges": [
+        {
+          "min_tokens": 26,
+          "max_tokens": 128
+        }
+      ]
+    },
+    {
+      "shape": {
+        "num_experts": 512,
+        "physical_expert_rows": 24576,
+        "hidden_size": 2560,
+        "intermediate_size": 640,
+        "physical_intermediate_size": 640,
+        "pad_down_to_k48": false,
+        "down_input_group_start_lane": 0,
+        "assignment_layout": "word_major",
+        "structural_down": true,
+        "top_k": 10,
+        "activation_kind": "silu_mul",
+        "gate_up_input_rounding": "none",
+        "swiglu_limit": null,
+        "down_input_rounding": "none",
+        "down_norm_placement": "gate_up_epilogue"
+      },
+      "exact_token_ranges": [
+        {
+          "min_tokens": 65,
+          "max_tokens": 128
+        }
+      ]
+    }
+  ],
+  "moe_decode": [
+    {
+      "shape": {
+        "num_experts": 512,
+        "physical_expert_rows": 512,
+        "hidden_size": 2560,
+        "intermediate_size": 640,
+        "physical_intermediate_size": 640,
+        "pad_down_to_k48": false,
+        "down_input_group_start_lane": 0,
+        "assignment_layout": "word_major",
+        "structural_down": true,
+        "top_k": 10,
+        "activation_kind": "silu_mul",
+        "gate_up_input_rounding": "none",
+        "swiglu_limit": null,
+        "down_input_rounding": "none",
+        "down_norm_placement": "gate_up_epilogue"
+      },
+      "token_ranges": [
+        {
+          "min_tokens": 4,
+          "max_tokens": 25,
+          "num_warps": 4,
+          "ctas_per_sm": 3
+        }
+      ]
+    },
+    {
+      "shape": {
+        "num_experts": 512,
+        "physical_expert_rows": 24576,
+        "hidden_size": 2560,
+        "intermediate_size": 640,
+        "physical_intermediate_size": 640,
+        "pad_down_to_k48": false,
+        "down_input_group_start_lane": 0,
+        "assignment_layout": "word_major",
+        "structural_down": true,
+        "top_k": 10,
+        "activation_kind": "silu_mul",
+        "gate_up_input_rounding": "none",
+        "swiglu_limit": null,
+        "down_input_rounding": "none",
+        "down_norm_placement": "gate_up_epilogue"
+      },
+      "token_ranges": [
+        {
+          "min_tokens": 4,
+          "max_tokens": 64,
+          "num_warps": 4,
+          "ctas_per_sm": 3
+        }
+      ]
+    }
+  ]
+}

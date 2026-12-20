@@ -1,0 +1,63 @@
+{
+  "schema_version": 3,
+  "name": "rtx4090-moonlight-tp2-lane0-small-tt-bf16-d6-b12",
+  "hardware": {
+    "backend": "cuda",
+    "device_name": "NVIDIA GeForce RTX 4090",
+    "compute_capability": [
+      8,
+      9
+    ]
+  },
+  "shape": {
+    "num_experts": 64,
+    "hidden_size": 2048,
+    "intermediate_size": 704,
+    "physical_intermediate_size": 720,
+    "pad_down_to_k48": true,
+    "down_input_group_start_lane": 0,
+    "assignment_layout": "word_major",
+    "structural_down": true,
+    "top_k": 6,
+    "codebook_size": 4096,
+    "dtype": "bfloat16",
+    "group_size": 6,
+    "assignment_bits": 12,
+    "activation_kind": "silu_mul",
+    "gate_up_input_rounding": "none",
+    "swiglu_limit": null,
+    "down_input_rounding": "none",
+    "down_norm_placement": "gate_up_epilogue"
+  },
+  "token_buckets": [
+    {
+      "min_tokens": 1,
+      "max_tokens": 128,
+      "gate_up": {
+        "block_m": 16,
+        "block_n": 64,
+        "num_warps": 4,
+        "num_stages": 2
+      },
+      "down": {
+        "block_m": 16,
+        "block_n": 128,
+        "num_warps": 8,
+        "num_stages": 2
+      },
+      "evidence": {
+        "measured_tokens": [
+          1,
+          32,
+          128
+        ],
+        "routing": "balanced",
+        "graph_boundary": "complete MoE call"
+      }
+    }
+  ],
+  "provenance": {
+    "selection_objective": "lowest complete-MoE CUDA Graph replay latency",
+    "note": "Strict TP rank-0 lane-0 K720 small-M Triton evidence; no Exact bucket is inferred."
+  }
+}

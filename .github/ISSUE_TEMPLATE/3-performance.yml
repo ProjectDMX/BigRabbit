@@ -1,0 +1,24 @@
+# Adapted by the BigRabbit contributors from vllm-project/vllm, .github/ISSUE_TEMPLATE/700-performance-discussion.yml (Apache-2.0).
+name: Performance
+description: Investigate slow startup, latency, throughput, or memory use.
+title: "[Performance] "
+body:
+  - type: textarea
+    attributes:
+      label: What did you measure?
+      description: Include units and the source (client, br monitor, or a benchmark). For a regression, include the previous result and version if available.
+      placeholder: Time to first token rose from 1.2 s to 2.3 s after warmup.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Workload
+      description: Share the model, quantization, launch command, and Safety mode. For generation, include input and output token counts, concurrency, and cache reuse if known.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Include `br --version` or the commit, GPU model and count, VRAM, CPU, and host RAM. Remove secrets and DSH login links.
+    validations:
+      required: true

@@ -1,0 +1,92 @@
+--- a/miso/callback.py
++++ b/miso/callback.py
+@@ -77 +77 @@
+-from .inline_heads import head_batches, is_head_act
++from .inline_heads import ScalarScore, head_batches, is_head_act
+@@ -634 +634,2 @@
+-    def __init__(self):
++    def __init__(self, on_ready):
++        self.on_ready = on_ready
+@@ -640,0 +642,2 @@
++            if self.on_ready is not None:
++                self.on_ready()
+@@ -787,0 +791 @@
++        stage_slice=None,
+@@ -788,0 +793 @@
++        self.stage_slice = stage_slice
+@@ -2217,0 +2223,3 @@
++        if threading.current_thread() is self._thread:
++            self._do_finalize(req_id, force_invalid=not valid)
++            return
+@@ -2224 +2232 @@
+-    def wait_for_scores(self, timeout=5.):
++    def wait_for_scores(self, timeout=5., *, on_ready=None):
+@@ -2226,0 +2235 @@
++        A synchronous commit can pass timeout=None to wait for its callback.
+@@ -2231 +2240 @@
+-        if not math.isfinite(timeout) or timeout <= 0:
++        if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+@@ -2237,2 +2246,2 @@
+-        deadline = time.monotonic() + timeout
+-        barrier = _ScoringBarrier()
++        deadline = None if timeout is None else time.monotonic() + timeout
++        barrier = _ScoringBarrier(on_ready)
+@@ -2244 +2253 @@
+-        if not barrier.done.wait(max(0., deadline - time.monotonic())):
++        if not barrier.done.wait(None if deadline is None else max(0., deadline - time.monotonic())):
+@@ -2733,0 +2743,6 @@
++        if self.stage_slice is not None:
++            # A serving engine can restore a cached prefix and trim a stop
++            # before returning the logical inputs on the consumer thread.
++            for s in _iter_batch_slices(b):
++                self.stage_slice(s)
++            return
+@@ -3346 +3361,5 @@
+-    def _do_captured_slice(self, s):
++    def score_committed(self, probe, observation):
++        """Score a committed input. In-graph logits can be delivered as one column."""
++        return self._do_captured_slice(observation, (probe,))
++
++    def _do_captured_slice(self, s, only=None):
+@@ -3355 +3374 @@
+-        for probe in self._scoring_probes():
++        for probe in only or self._scoring_probes():
+@@ -3374,0 +3394,5 @@
++            # The in-process consumer already owns the exact interval. No per-row
++            # event serialization is needed for the GPU's final, unpooled logits.
++            if (only and valid and type(probe) is LinearProbe and probe.pooling == "last"
++                    and isinstance(probe._score, ScalarScore) and probe._score.score_space == "logit"):
++                return s.tensor[:, probe._score.slot]
+@@ -3390,0 +3415,2 @@
++                    if only is not None:
++                        raise
+@@ -3561,2 +3587,3 @@
+-                print(f"[miso] probe {probe.name} finalize raised: {e}")
+-                invalid(probe, "scoring_error")
++                if self.stage_slice is None:
++                    print(f"[miso] probe {probe.name} finalize raised: {e}")
++                invalid(probe, str(e) if self.stage_slice is not None else "scoring_error")
+--- a/miso/governor.py
++++ b/miso/governor.py
+@@ -410 +410 @@
+-                 shrinker: Optional["CaptureShrinker"] = None):
++                 shrinker=None):
+--- a/miso/inline_heads.py
++++ b/miso/inline_heads.py
+@@ -86,0 +87,7 @@
++    from .probes import LinearProbe
++    if type(probe) is LinearProbe:
++        if probe.weight is None or probe.pooling not in _LINEAR_POOLING:
++            return "linear probe without weights or with unsupported pooling"
++        scalar = copy(probe)
++        scalar._score = ScalarScore(probe.score_space)   # instance override: callback path
++        return probe.weight.float().reshape(-1), float(probe.bias), scalar
+@@ -89 +95,0 @@
+-    from .probes import LinearProbe
+@@ -122,6 +127,0 @@
+-    if type(probe) is LinearProbe:
+-        if probe.weight is None or probe.pooling not in _LINEAR_POOLING:
+-            return "linear probe without weights or with unsupported pooling"
+-        scalar = copy(probe)
+-        scalar._score = ScalarScore(probe.score_space)   # instance override: callback path
+-        return probe.weight.float().reshape(-1), float(probe.bias), scalar

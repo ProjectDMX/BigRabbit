@@ -1,0 +1,55 @@
+# Contributing to BigRabbit
+
+Bug reports, benchmark results, and documentation fixes are welcome. For a new
+model, backend, or change to a default, open an issue first so we can agree on
+the expected behavior and how to verify it. Small fixes can go straight to a PR.
+
+## Report a problem
+
+[Search existing issues](https://github.com/ProjectDMX/BigRabbit/issues) and
+include the smallest example that shows the problem. Use a synthetic prompt
+and remove credentials, DSH sign-in links, and private data. Report suspected
+[vulnerabilities privately](SECURITY.md).
+
+## Make a change
+
+Fork the repository and work on a branch from `main`. Follow the
+[source build guide](docs/install.md#install-from-source). In that checkout,
+install the development dependencies and run the checks relevant to your change.
+
+```bash
+source .venv/bin/activate
+uv pip install --python .venv/bin/python -e ".[accel,dev]"
+uvx ruff@0.17.3 check --select E9,F63,F7,F82 .
+```
+
+Keep model-specific behavior in the component that implements it. For example,
+a new model that supports an existing attention interface should use the existing
+registration path without adding a model-name check to the scheduler.
+[How a request runs](docs/engine.md) shows the boundaries.
+
+## Show what changed
+
+- **Bug fixes.** Include a reproducible case and the result before and after
+  the fix. The [testing guide](tests/README.md) lists focused suites and
+  prerequisites. If you use coding agents, give a separate test author the
+  public behavior without sharing the implementation or diff.
+- **Models and kernels.** Name the reference implementation, checkpoint,
+  precision, and hardware. Give the inputs and the numerical comparison.
+- **Performance.** Use the same workload and hardware for both runs. Record
+  concurrency, prompt and output lengths, cache reuse, speculative decoding,
+  and Safety mode. Distinguish [engine rates](docs/monitoring.md#tokens-and-throughput)
+  from end-to-end throughput. See [benchmarks](benchmarks/README.md).
+- **User-facing changes.** Update the affected guides in English and
+  [Simplified Chinese](docs/zh-CN/README.md) where both exist.
+
+Open a focused PR against `main`. Include test commands, results, and any
+checks you could not run. The [CI workflow](.github/workflows/ci.yml) runs
+lint, GPU-free tests, and the Safety integration suite.
+
+Before merging into `main`, wait for the `lint` and `test` checks to pass and
+for approval from another reviewer with write access. This applies to
+maintainers too. Request a fresh review after pushing code changes.
+
+Follow the [code of conduct](CODE_OF_CONDUCT.md). Preserve upstream licenses
+and attribution when adapting code. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

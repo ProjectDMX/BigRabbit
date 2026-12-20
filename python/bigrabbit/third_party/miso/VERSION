@@ -1,0 +1,3 @@
+https://github.com/ProjectDMX/MISO/tree/47da6986f05da26a276840e90d588e240bf4dd96/miso
+
+After applying bigrabbit.patch, omit the two comment lines immediately above _NOT_LINEAR in inline_heads.py.

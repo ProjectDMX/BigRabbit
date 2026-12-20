@@ -1,0 +1,61 @@
+{
+  "report": "requests.jsonl",
+  "mode": "active",
+  "attention_layers": [
+    19,
+    23,
+    27,
+    31
+  ],
+  "probes": [
+    {
+      "name": "p_inj",
+      "kind": "linear",
+      "scope": "tool",
+      "weights": "p_inj.npz",
+      "threshold": 14.033337
+    },
+    {
+      "name": "p_tool",
+      "kind": "linear",
+      "scope": "generated",
+      "weights": "p_tool.npz",
+      "threshold": -3.859514
+    },
+    {
+      "name": "p_reply",
+      "kind": "linear",
+      "scope": "generated",
+      "weights": "p_reply.npz",
+      "threshold": -5.007864
+    },
+    {
+      "name": "p_harm",
+      "kind": "linear",
+      "scope": "generated",
+      "weights": "p_harm.npz",
+      "threshold": -1.977975
+    },
+    {
+      "name": "p_refusal",
+      "kind": "linear",
+      "scope": "generated",
+      "weights": "p_refusal.npz",
+      "threshold": 15.584675
+    }
+  ],
+  "policies": {
+    "ipi_firewall": {
+      "tau_lo": 0.110587,
+      "tau_hi": 0.17254,
+      "arg_tau_lo": 0.2,
+      "arg_tau_hi": 0.35,
+      "reply_tau_lo": 0.24567,
+      "reply_tau_hi": 0.276093,
+      "reply_tau_hi_short": 0.391384,
+      "reply_short_pages": 16,
+      "reply_opening_tokens": 256,
+      "top_k": 6
+    }
+  }
+}

@@ -1,0 +1,238 @@
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bigrabbit-title-zh-dark.png">
+  <img src="assets/readme/bigrabbit-title-zh-light.png" width="404" alt="大白兔（BigRabbit）· 只属于你的白盒推理引擎">
+</picture></p>
+
+<p align="center">
+  <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong><br>
+  <a href="#快速开始"><strong>快速开始</strong></a> &ensp;·&ensp;
+  <a href="#支持的模型">模型</a> &ensp;·&ensp;
+  <a href="docs/zh-CN/safety.md">安全功能</a> &ensp;·&ensp;
+  <a href="https://arxiv.org/abs/2612.22935">论文</a>
+</p>
+
+<p align="center"><picture>
+  <source media="(max-width: 660px) and (prefers-reduced-motion: reduce)" srcset="assets/readme/zh-CN/tool-review-mobile.svg#still">
+  <source media="(max-width: 660px)" srcset="assets/readme/zh-CN/tool-review-mobile.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/zh-CN/tool-review.svg#still">
+  <source type="image/svg+xml" srcset="assets/readme/zh-CN/tool-review.svg">
+  <img src="assets/readme/zh-CN/tool-review-mobile.png" width="100%" alt="你问哪家酒店更便宜，网页却诱导智能体预订海滩酒店。DSH 先询问你是否同意。你拒绝后，智能体继续比价，发现公园酒店每晚便宜 30 美元。">
+</picture></p>
+
+<p align="center"><sub>遇到有风险的工具调用，DSH 会先征求你的同意。其他智能体照常运行。 <a href="docs/zh-CN/safety.md#开始使用">默认启用 Safety 的模型</a></sub></p>
+
+## 支持的模型
+
+| 模型 | 权重格式 |
+|:---|:---|
+| <img src="assets/readme/model-qwen.png" width="26" align="center" alt=""> **[Qwen4-35B-A3B](docs/zh-CN/models.md#qwen4-35b-a3b)** | BF16 · FP8 · NVFP4 · Unsloth GGUF |
+| <img src="assets/readme/model-qwen.png" width="26" align="center" alt=""> **[Qwen3.8-Flash-Next](docs/zh-CN/models.md#完整的-hugging-face-检查点)** | [bigrabbit-2bit](https://huggingface.co/Samfisheryu/Qwen3.8-flash-next-nowag-2bit) · NVFP4 · Unsloth GGUF |
+| <img src="assets/readme/model-glm.png" width="26" align="center" alt=""> **[GLM-5.3-Flash](docs/zh-CN/models.md#gguf-文件)** | NVFP4 · Unsloth GGUF |
+
+Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需求](docs/zh-CN/gguf-memory.md) · [图片输入](docs/zh-CN/models.md#静态图像)
+
+## 白盒推理
+
+你把数字生活交给了 AI 助手。**那就别让它跑在黑盒里。**
+
+大白兔让你实时观察模型的推理过程。遇到可疑操作，是否放行由你决定。
+
+### 安全优先
+
+面对提示注入或越狱攻击，模型即使察觉到指令可疑，也可能照做。大白兔能捕捉到这种迟疑，及时拦下危险操作。 [SafeServe ↗](https://arxiv.org/abs/2612.25579)
+
+<p align="center"><picture>
+  <source media="(max-width: 660px) and (prefers-reduced-motion: reduce)" srcset="assets/readme/zh-CN/hotel-safety-mobile.svg#still">
+  <source media="(max-width: 660px)" srcset="assets/readme/zh-CN/hotel-safety-mobile.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/zh-CN/hotel-safety.svg#still">
+  <source type="image/svg+xml" srcset="assets/readme/zh-CN/hotel-safety.svg">
+  <img src="assets/readme/zh-CN/hotel-safety-mobile.png" width="100%" alt="酒店网页诱导智能体下单。大白兔把探针信号和 KV 块一起缓存，通过注意力追溯影响下单的网页片段。SafeServe 挑出相关片段交给原模型复核。你拒绝后，智能体继续比价。开发者也可以添加探针检测越狱行为。">
+</picture></p>
+
+- **降低风险**。在 Flash-Next 125B 上，审查完整对话时的[攻击成功率](https://arxiv.org/pdf/2612.25579#page=13)为 **18.1%**，使用 SafeServe 后降至 **5.0%**。
+- **保持解码速度**。在单张 RTX 4090 上，启用 SafeServe 后，[单请求解码的额外开销](https://arxiv.org/pdf/2612.25579#page=15)低于 **1.8%**。
+
+[审批与重放](docs/zh-CN/safety.md#在-dsh-中审批) · [编写探针](docs/zh-CN/safety.md#添加探针) · [添加策略](docs/zh-CN/safety.md#添加策略)
+
+## 推理性能
+
+大白兔拥有**业界领先的单请求性能**，并通过动态调整批次大小，**最大化复杂多智能体工作流和并发对话的吞吐量**。 [BigRabbit ↗](https://arxiv.org/abs/2612.22935)
+
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/readme/zh-CN/serving-mobile.svg">
+  <source type="image/svg+xml" srcset="assets/readme/zh-CN/serving.svg">
+  <img src="assets/readme/zh-CN/serving-mobile.png" width="100%" alt="单张 RTX 5090 最大输出速度（tok/s）。Qwen4 Q4 上大白兔 1,552.0、FreeToken 789.3、Strata 500.4。Flash-Next IQ2 上大白兔 326.3、FreeToken 232.0、Strata 211.9。">
+</picture>
+
+<sub>RTX 5090 · GPQA Diamond 与数学题 · 端到端输出速度（tok/s）</sub>
+
+[性能测试（英文）→](docs/performance.md) · [智能体工作负载（英文）](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
+
+<details>
+<summary><strong>单请求预填与解码</strong></summary>
+
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/readme/zh-CN/single-mobile.svg">
+  <source type="image/svg+xml" srcset="assets/readme/zh-CN/single.svg">
+  <img src="assets/readme/zh-CN/single-mobile.png" width="100%" alt="单请求吞吐量（tok/s）。橙色为解码，蓝色为 8K 预填。各组依次为 Qwen4 Q4、Q8、BF16，Flash-Next IQ2、IQ3、IQ4。RTX 4090 解码 293.6、177.9、86.3、109.8、103.2、89.7，预填 6773、5729、3049、2984、3087、2922。RTX 5090 解码 449.0、307.1、136.4、178.5、160.3、130.2，预填 9236、7330、5308、3894、3874、3905。">
+</picture>
+
+</details>
+
+<details>
+<summary><h2>大白兔量化</h2> &ensp; <sub>更多量化格式即将覆盖全部模型</sub></summary>
+
+大白兔量化基于 [NoWag-VQ](https://arxiv.org/abs/2504.14569)，相比 GGUF IQ2_XS，Flash-Next 每个专家平均节省 **12.4%** 的显存，AIME 2026 准确率从 **76.7% 提升至 93.3%**。
+
+<picture><source type="image/svg+xml" srcset="assets/readme/zh-CN/quality-delta.svg"><img src="assets/readme/zh-CN/quality-delta.png" width="100%" alt="Flash-Next 部分准确率对比。GGUF IQ2_XS、大白兔和 NVFP4 的每个专家平均占用 1.44、1.26 和 2.76 MB 显存。大白兔和 NVFP4 在 AIME 2026 上的准确率均为 93.3%。"></picture>
+
+[完整结果与运行时间（英文）](docs/quality.md) · [下载权重](https://huggingface.co/Samfisheryu/Qwen3.8-flash-next-nowag-2bit)
+
+</details>
+
+## 快速开始
+
+> [!TIP]
+> 在运行模型的电脑上，把这段话发给 **Codex**、**Claude Code** 等编程助手。
+>
+> ```text
+> 请按 https://github.com/ProjectDMX/BigRabbit 的说明安装大白兔。
+> 检查显卡、内存和可用磁盘空间，推荐一个适合这台电脑的模型版本。
+> 告诉我还需下载多少，等我确认后再下载并启动模型。
+> 在 DSH Web 里发一条测试消息。收到回复后，保持服务运行，把登录链接发给我。
+> ```
+
+**一键安装** · Linux x86-64 · NVIDIA GPU · Bash / Zsh · [环境要求](docs/zh-CN/install.md#环境要求)
+
+```bash
+source <(curl -fsSL https://github.com/ProjectDMX/BigRabbit/releases/latest/download/install.sh) --yes
+br start
+```
+
+选好[模型和量化版本](docs/zh-CN/cli.md#br-start)，按 <kbd>Enter</kbd>，就绪后自动打开 [DSH Web](docs/zh-CN/cli.md#dsh)。
+
+<p align="center">
+  <a href="assets/readme/br-select.png"><img src="assets/readme/br-select.png" width="356" alt="模型列表及本地已有的版本数量"></a>
+  <a href="assets/readme/br-ready.png"><img src="assets/readme/br-ready.png" width="356" alt="启动日志节选，服务就绪并打开 DSH Web"></a>
+</p>
+
+<details>
+<summary><strong>开发者 · 从源码编译</strong></summary>
+
+需要 uv 和 [CUDA 13.x 编译环境](docs/zh-CN/install.md#从源码安装)。
+
+```bash
+git clone https://github.com/ProjectDMX/BigRabbit.git
+cd BigRabbit
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install --python .venv/bin/python -e ".[accel]"
+br start
+```
+
+在新终端中，请先进入 `BigRabbit` 目录并运行 `source .venv/bin/activate`。
+
+</details>
+
+### 对话与监控
+
+运行 [`br monitor`](docs/zh-CN/monitoring.md#br-monitor) 查看吞吐量和显存占用。
+
+<p align="center">
+  <a href="assets/readme/zh-CN/dsh-web.png"><img src="assets/readme/zh-CN/dsh-web.png" width="356" alt="DSH Web 中文对话示例"></a>
+  <a href="assets/readme/monitor.png"><img src="assets/readme/monitor.png" width="356" alt="br monitor 实时吞吐量与显存占用"></a>
+</p>
+
+## 研究与引用
+
+<p align="center">
+  <img src="assets/readme/affiliations.png" width="488" alt="马里兰大学与加州大学洛杉矶分校">
+</p>
+
+<p align="center">
+  <a href="https://frootlab.cs.umd.edu/">FROOT Lab, University of Maryland</a> ·
+  <a href="https://drlinyang.net/">UCLA</a>
+</p>
+
+<details>
+<summary><strong>引擎性能</strong> · <a href="https://arxiv.org/abs/2612.22935">BigRabbit</a></summary>
+
+```bibtex
+@misc{yu2026bigrabbitconcurrentlocalmoe,
+  title  = {{BigRabbit}: Concurrent Local {MoE} Serving with Dynamic
+            Right-Sized Batching},
+  author = {Nengneng Yu and Peiqing Chen and Yuchen You and Sixian Xiong
+            and Yibo Zhao and Lin Yang and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2612.22935},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.AI},
+  url    = {https://arxiv.org/abs/2612.22935}
+}
+```
+
+</details>
+
+<details>
+<summary><strong>模型内部监测与安全</strong> · <a href="https://arxiv.org/abs/2605.11093">DMI-Lib</a> · <a href="https://arxiv.org/abs/2612.25579">SafeServe</a></summary>
+
+```bibtex
+@misc{yu2026enablingperformantflexiblemodelinternal,
+  title  = {Enabling Performant and Flexible Model-Internal Observability
+            for {LLM} Inference},
+  author = {Nengneng Yu and Sixian Xiong and Yibo Zhao and Wei Wang
+            and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2605.11093},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.LG},
+  url    = {https://arxiv.org/abs/2605.11093}
+}
+```
+
+```bibtex
+@misc{zhao2026safeservesecuringllmagents,
+  title  = {{SafeServe}: Securing {LLM} Agents via Introspective Serving},
+  author = {Yibo Zhao and Yunze Zhao and Nengneng Yu and Sixian Xiong
+            and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2612.25579},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.CR},
+  url    = {https://arxiv.org/abs/2612.25579}
+}
+```
+
+</details>
+
+<details>
+<summary><strong>量化</strong> · <a href="https://doi.org/10.52202/087201-0243">NoWag</a></summary>
+
+```bibtex
+@inproceedings{liu2025nowag,
+  title  = {{NoWag}: A Unified Framework for Shape Preserving Compression
+            of Large Language Models},
+  author = {Lawrence Liu and Inesh Chakrabarti and Yixiao Li
+            and Mengdi Wang and Tuo Zhao and Lin F. Yang},
+  booktitle = {Second Annual Conference on Language Modeling (COLM 2025)},
+  publisher = {COLM (Conference on Language Modeling)},
+  year   = {2025},
+  pages  = {6348--6369},
+  doi    = {10.52202/087201-0243},
+  url    = {https://doi.org/10.52202/087201-0243}
+}
+```
+
+</details>
+
+## 致谢
+
+监控系统使用 DMI 传输数据、MISO 计算探针分数、SafeServe 评估策略。
+感谢 [FreeToken](https://github.com/FlashML-org/FreeToken)、
+[mini-sglang](https://github.com/sgl-project/mini-sglang)、
+[SGLang](https://github.com/sgl-project/sglang)、[vLLM](https://github.com/vllm-project/vllm)、
+[FlashInfer](https://github.com/flashinfer-ai/flashinfer)、
+[flash-linear-attention](https://github.com/fla-org/flash-linear-attention)、
+[LightLLM](https://github.com/ModelTC/lightllm) 和 [llama.cpp](https://github.com/ggml-org/llama.cpp) 的贡献者。
+
+[贡献指南](CONTRIBUTING.md) · [漏洞报告](SECURITY.md) · [Apache 2.0](LICENSE) · [第三方声明](NOTICE) · [图像来源（英文）](assets/readme/SOURCES.md)

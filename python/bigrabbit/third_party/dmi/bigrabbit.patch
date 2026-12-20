@@ -1,0 +1,10 @@
+--- a/ring/tensor_meta.h
++++ b/ring/tensor_meta.h
+@@ -63 +63,2 @@
+-    HOOK_TYPE_COUNT        = 26,
++    HOOK_TYPE_QSA_PAGES    = 26,
++    HOOK_TYPE_COUNT        = 27,
+@@ -86,0 +88 @@
++    SHAPE_QSA_PAGES = 12,  // BigRabbit packed [rows, selected groups, (start, mass)]
+@@ -129,0 +132 @@
++    {HOOK_TYPE_QSA_PAGES,   "attn.hook_qsa_pages",      "qsa_pages",    true,  GROUP_ATTN,  false, SHAPE_QSA_PAGES,   PP_ANY  },

@@ -1,0 +1,10 @@
+DMI-BigRabbit-Integration
+Copyright 2026 ProjectDMX contributors
+
+This product attaches DMI (https://github.com/ProjectDMX/DMI) to BigRabbit
+(https://github.com/ProjectDMX/BigRabbit) at runtime. It does not bundle or
+modify the BigRabbit source tree; BigRabbit and DMI are runtime dependencies.
+
+The capture-selection and in-process sink modules follow the contract of
+DMI-vLLM-Integration (https://github.com/ProjectDMX/DMI-vLLM-Integration),
+Apache License 2.0.

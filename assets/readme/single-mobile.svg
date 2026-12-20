@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 350 494" role="img" aria-labelledby="title desc">
+  <title id="title">Single-request prefill and decode</title>
+  <desc id="desc">Single-request throughput in tok/s. Orange shows decode and blue shows 8K prefill. In order for Qwen4 Q4, Q8, BF16 and Flash-Next IQ2, IQ3, IQ4. RTX 4090 decode 293.6, 177.9, 86.3, 109.8, 103.2, 89.7. Prefill 6773, 5729, 3049, 2984, 3087, 2922. RTX 5090 decode 449.0, 307.1, 136.4, 178.5, 160.3, 130.2. Prefill 9236, 7330, 5308, 3894, 3874, 3905.</desc>
+  <style>
+    svg { --ink:#1c2a3d; --sub:#4d6175; --line:#e0e7ee; --accent:#ee6638; --amber:#ae3e19; --navy:#487a9d; --blue:#2c6187; --base:#c2cfdc }
+    @media(prefers-color-scheme:dark) {
+      svg { --ink:#e4ecf6; --sub:#b9cadd; --line:#26384a; --accent:#ff926e; --amber:#ff9973; --navy:#85bde5; --blue:#a0cdee; --base:#3e5368 }
+    }
+    text { fill:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"Noto Sans CJK SC",sans-serif; font-variant-numeric:tabular-nums; font-size:12px }
+    .key { font-size:12px; font-weight:500 }
+    .gpu { font-size:15.5px; font-weight:700 }
+    .model { font-size:13.4px; font-weight:650 }
+    .num { fill:var(--sub); font-size:11.6px }
+    .axisD,.axisP { font-size:11px; font-weight:500 }
+    .axisD { fill:var(--amber) }
+    .axisP { fill:var(--blue) }
+    .rule { stroke:var(--line) }
+    .base { stroke:var(--base) }
+  </style>
+  <rect x="87.0" y="10" width="12" height="11" rx="2" fill="var(--accent)"/>
+  <text x="105.0" y="20" class="key" text-anchor="start">Decode</text>
+  <rect x="181.0" y="10" width="12" height="11" rx="2" fill="var(--navy)"/>
+  <text x="199.0" y="20" class="key" text-anchor="start">8K prefill</text>
+  <text x="173.5" y="52" class="gpu" text-anchor="middle">RTX 4090</text>
+  <text x="9" y="52" class="axisD" text-anchor="start">Decode · tok/s</text>
+  <text x="342" y="52" class="axisP" text-anchor="end">Prefill · tok/s</text>
+  <path class="base" d="M28 208.0 h291"/>
+  <text x="22" y="212.0" class="axisD" text-anchor="end">0</text>
+  <text x="325" y="212.0" class="axisP" text-anchor="start">0</text>
+  <path class="rule" d="M28 180.8 h291"/>
+  <text x="22" y="184.8" class="axisD" text-anchor="end">100</text>
+  <text x="325" y="184.8" class="axisP" text-anchor="start">2k</text>
+  <path class="rule" d="M28 153.6 h291"/>
+  <text x="22" y="157.6" class="axisD" text-anchor="end">200</text>
+  <text x="325" y="157.6" class="axisP" text-anchor="start">4k</text>
+  <path class="rule" d="M28 126.4 h291"/>
+  <text x="22" y="130.4" class="axisD" text-anchor="end">300</text>
+  <text x="325" y="130.4" class="axisP" text-anchor="start">6k</text>
+  <path class="rule" d="M28 99.2 h291"/>
+  <text x="22" y="103.2" class="axisD" text-anchor="end">400</text>
+  <text x="325" y="103.2" class="axisP" text-anchor="start">8k</text>
+  <path class="rule" d="M28 72.0 h291"/>
+  <text x="22" y="76.0" class="axisD" text-anchor="end">500</text>
+  <text x="325" y="76.0" class="axisP" text-anchor="start">10k</text>
+  <path fill="var(--accent)" d="M34.92 208v-77.859q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M52.92 208v-90.109q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="51.41666666666667" y="226" class="num" text-anchor="middle">Q4</text>
+  <path fill="var(--accent)" d="M81.75 208v-46.389q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M99.75 208v-75.920q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="98.25" y="226" class="num" text-anchor="middle">Q8</text>
+  <path fill="var(--accent)" d="M128.58 208v-21.474q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M146.58 208v-39.466q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="145.08333333333334" y="226" class="num" text-anchor="middle">BF16</text>
+  <path fill="var(--accent)" d="M185.42 208v-27.866q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M203.42 208v-38.578q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="201.91666666666669" y="226" class="num" text-anchor="middle">IQ2</text>
+  <path fill="var(--accent)" d="M232.25 208v-26.070q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M250.25 208v-39.979q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="248.75" y="226" class="num" text-anchor="middle">IQ3</text>
+  <path fill="var(--accent)" d="M279.08 208v-22.398q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M297.08 208v-37.737q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <text x="295.58333333333337" y="226" class="num" text-anchor="middle">IQ4</text>
+  <path class="rule" d="M32.0 234 h132.5"/>
+  <text x="98.25" y="253" class="model" text-anchor="middle">Qwen4-35B-A3B</text>
+  <path class="rule" d="M182.5 234 h132.5"/>
+  <text x="248.75" y="253" class="model" text-anchor="middle">Flash-Next 125B</text>
+  <text x="173.5" y="284" class="gpu" text-anchor="middle">RTX 5090</text>
+  <text x="9" y="284" class="axisD" text-anchor="start">Decode · tok/s</text>
+  <text x="342" y="284" class="axisP" text-anchor="end">Prefill · tok/s</text>
+  <path class="base" d="M28 440.0 h291"/>
+  <text x="22" y="444.0" class="axisD" text-anchor="end">0</text>
+  <text x="325" y="444.0" class="axisP" text-anchor="start">0</text>
+  <path class="rule" d="M28 412.8 h291"/>
+  <text x="22" y="416.8" class="axisD" text-anchor="end">100</text>
+  <text x="325" y="416.8" class="axisP" text-anchor="start">2k</text>
+  <path class="rule" d="M28 385.6 h291"/>
+  <text x="22" y="389.6" class="axisD" text-anchor="end">200</text>
+  <text x="325" y="389.6" class="axisP" text-anchor="start">4k</text>
+  <path class="rule" d="M28 358.4 h291"/>
+  <text x="22" y="362.4" class="axisD" text-anchor="end">300</text>
+  <text x="325" y="362.4" class="axisP" text-anchor="start">6k</text>
+  <path class="rule" d="M28 331.2 h291"/>
+  <text x="22" y="335.2" class="axisD" text-anchor="end">400</text>
+  <text x="325" y="335.2" class="axisP" text-anchor="start">8k</text>
+  <path class="rule" d="M28 304.0 h291"/>
+  <text x="22" y="308.0" class="axisD" text-anchor="end">500</text>
+  <text x="325" y="308.0" class="axisP" text-anchor="start">10k</text>
+  <path fill="var(--accent)" d="M34.92 440v-120.128q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M52.92 440v-123.611q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="51.41666666666667" y="458" class="num" text-anchor="middle">Q4</text>
+  <path fill="var(--accent)" d="M81.75 440v-81.531q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M99.75 440v-97.692q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="98.25" y="458" class="num" text-anchor="middle">Q8</text>
+  <path fill="var(--accent)" d="M128.58 440v-35.101q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M146.58 440v-70.186q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="145.08333333333334" y="458" class="num" text-anchor="middle">BF16</text>
+  <path fill="var(--accent)" d="M185.42 440v-46.552q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M203.42 440v-50.962q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="201.91666666666669" y="458" class="num" text-anchor="middle">IQ2</text>
+  <path fill="var(--accent)" d="M232.25 440v-41.602q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M250.25 440v-50.683q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="248.75" y="458" class="num" text-anchor="middle">IQ3</text>
+  <path fill="var(--accent)" d="M279.08 440v-33.414q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M297.08 440v-51.113q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <text x="295.58333333333337" y="458" class="num" text-anchor="middle">IQ4</text>
+  <path class="rule" d="M32.0 466 h132.5"/>
+  <text x="98.25" y="485" class="model" text-anchor="middle">Qwen4-35B-A3B</text>
+  <path class="rule" d="M182.5 466 h132.5"/>
+  <text x="248.75" y="485" class="model" text-anchor="middle">Flash-Next 125B</text>
+</svg>

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ProjectDMX/BigRabbit/blob/main/SECURITY.md
+    about: Read how to report a vulnerability privately.
+  - name: BigRabbit documentation
+    url: https://github.com/ProjectDMX/BigRabbit/tree/main/docs
+    about: Find installation instructions, supported models, and troubleshooting guides.

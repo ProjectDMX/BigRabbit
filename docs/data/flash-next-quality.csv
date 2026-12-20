@@ -1,0 +1,19 @@
+arm,model_label,benchmark,benchmark_label,correct,questions,evaluated_answers,accuracy_percent,weight,composite
+flash_next_nvfp4,NVFP4,arc_agi_2,ARC-AGI-2 (task pass@2),31,120,240,25.833333333333336,30,64.84529505582137
+flash_next_nvfp4,NVFP4,hmmt_feb_2026,HMMT Feb 2026,31,33,33,93.93939393939394,20,64.84529505582137
+flash_next_nvfp4,NVFP4,livecodebench,LiveCodeBench,138,200,200,69.0,20,64.84529505582137
+flash_next_nvfp4,NVFP4,gpqa_diamond,GPQA Diamond,174,198,198,87.87878787878788,15,64.84529505582137
+flash_next_nvfp4,NVFP4,aime_2026,AIME 2026,28,30,30,93.33333333333333,5,64.84529505582137
+flash_next_nvfp4,NVFP4,ifbench,IFBench (strict),205,300,300,68.33333333333333,5,64.84529505582137
+nowag_paper2,bigrabbit-2bit,arc_agi_2,ARC-AGI-2 (task pass@2),20,120,240,16.666666666666664,30,57.49122807017544
+nowag_paper2,bigrabbit-2bit,hmmt_feb_2026,HMMT Feb 2026,28,33,33,84.84848484848484,20,57.49122807017544
+nowag_paper2,bigrabbit-2bit,livecodebench,LiveCodeBench,125,200,200,62.5,20,57.49122807017544
+nowag_paper2,bigrabbit-2bit,gpqa_diamond,GPQA Diamond,161,198,198,81.31313131313132,15,57.49122807017544
+nowag_paper2,bigrabbit-2bit,aime_2026,AIME 2026,28,30,30,93.33333333333333,5,57.49122807017544
+nowag_paper2,bigrabbit-2bit,ifbench,IFBench (strict),197,300,300,65.66666666666666,5,57.49122807017544
+iq2_xs,GGUF IQ2_XS,arc_agi_2,ARC-AGI-2 (task pass@2),6,120,240,5.0,30,49.17703349282297
+iq2_xs,GGUF IQ2_XS,hmmt_feb_2026,HMMT Feb 2026,24,33,33,72.72727272727273,20,49.17703349282297
+iq2_xs,GGUF IQ2_XS,livecodebench,LiveCodeBench,126,200,200,63.0,20,49.17703349282297
+iq2_xs,GGUF IQ2_XS,gpqa_diamond,GPQA Diamond,151,198,198,76.26262626262627,15,49.17703349282297
+iq2_xs,GGUF IQ2_XS,aime_2026,AIME 2026,23,30,30,76.66666666666667,5,49.17703349282297
+iq2_xs,GGUF IQ2_XS,ifbench,IFBench (strict),168,300,300,56.00000000000001,5,49.17703349282297

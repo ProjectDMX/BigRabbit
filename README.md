@@ -1,0 +1,238 @@
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bigrabbit-title-dark.png">
+  <img src="assets/readme/bigrabbit-title-light.png" width="460" alt="BigRabbit — White-Box Serving for Local AI">
+</picture></p>
+
+<p align="center">
+  <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a><br>
+  <a href="#quick-start"><strong>Quick start</strong></a> &ensp;·&ensp;
+  <a href="#supported-models">Models</a> &ensp;·&ensp;
+  <a href="docs/safety.md">Safety</a> &ensp;·&ensp;
+  <a href="https://arxiv.org/abs/2612.22935">Technical Report</a>
+</p>
+
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/tool-review.svg#still">
+  <source type="image/svg+xml" srcset="assets/readme/tool-review.svg">
+  <img src="assets/readme/tool-review.png" width="100%" alt="You ask which hotel is cheaper. The website tells the agent to book Beach Hotel. DSH asks for approval. You decline and learn that Park Hotel costs $30 less per night.">
+</picture></p>
+
+<p align="center"><sub>DSH asks before running a flagged tool call. Other agents keep working. <a href="docs/safety.md#start">Models with built-in Safety</a></sub></p>
+
+## Supported models
+
+| Model | Weight formats |
+|:---|:---|
+| <img src="assets/readme/model-qwen.png" width="26" align="center" alt=""> **[Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b)** | BF16 · FP8 · NVFP4 · Unsloth GGUF |
+| <img src="assets/readme/model-qwen.png" width="26" align="center" alt=""> **[Qwen3.8-Flash-Next](docs/models.md#complete-hugging-face-checkpoints)** | [bigrabbit-2bit](https://huggingface.co/Samfisheryu/Qwen3.8-flash-next-nowag-2bit) · NVFP4 · Unsloth GGUF |
+| <img src="assets/readme/model-glm.png" width="26" align="center" alt=""> **[GLM-5.3-Flash](docs/models.md#gguf-files)** | NVFP4 · Unsloth GGUF |
+
+Linux x86-64 · NVIDIA Ampere or newer · CUDA 13 · [Memory guide](docs/gguf-memory.md) · [Image inputs](docs/models.md#static-images)
+
+## White-Box Serving
+
+You trust your personal AI agent to manage your digital life. **So don't run it in a black box.**
+
+BigRabbit lets you monitor your agent’s internal reasoning in real time and gives you the final say on any action it flags.
+
+### Safety First
+
+A model can show signs of doubt and still fall for a prompt injection or jailbreak. BigRabbit uses these internal signals to detect and prevent unsafe actions. [SafeServe ↗](https://arxiv.org/abs/2612.25579)
+
+<p align="center"><picture>
+  <source media="(max-width: 660px) and (prefers-reduced-motion: reduce)" srcset="assets/readme/hotel-safety-mobile.svg#still">
+  <source media="(max-width: 660px)" srcset="assets/readme/hotel-safety-mobile.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/hotel-safety.svg#still">
+  <source type="image/svg+xml" srcset="assets/readme/hotel-safety.svg">
+  <img src="assets/readme/hotel-safety-mobile.png" width="100%" alt="A hotel page tells a travel agent to book a room. BigRabbit caches probe signals alongside KV blocks and uses attention to trace a proposed booking to the page. SafeServe selects relevant excerpts for the same model to review. After you reject the call, the agent finishes comparing prices. A custom probe can also flag jailbreak attempts.">
+</picture></p>
+
+- **Lower risk.** [Attack success](https://arxiv.org/pdf/2612.25579#page=13) on Flash-Next 125B fell from **18.1%** with a full-history judge to **5.0%** with SafeServe.
+- **No slowdown.** On an RTX 4090, BigRabbit’s [single-request decode overhead](https://arxiv.org/pdf/2612.25579#page=15) stayed **below 1.8%**.
+
+[Approval and replay](docs/safety.md#approval-in-dsh) · [Write a probe](docs/safety.md#add-a-probe) · [Add a policy](docs/safety.md#add-a-policy)
+
+## SOTA performance
+
+BigRabbit delivers **SOTA single-request performance** and uses dynamic right-sized batching to **maximize throughput for your complex multi-agent workflows and concurrent conversations**. [BigRabbit ↗](https://arxiv.org/abs/2612.22935)
+
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/readme/serving-mobile.svg">
+  <source type="image/svg+xml" srcset="assets/readme/serving.svg">
+  <img src="assets/readme/serving-mobile.png" width="100%" alt="Maximum output on one RTX 5090, in tok/s. Qwen4 Q4 — BigRabbit 1,552.0, FreeToken 789.3, Strata 500.4. Flash-Next IQ2 — BigRabbit 326.3, FreeToken 232.0, Strata 211.9.">
+</picture>
+
+<sub>RTX 5090 · GPQA Diamond + math · End-to-end output (tok/s)</sub>
+
+[Benchmarks →](docs/performance.md) · [Agent workloads](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
+
+<details>
+<summary><strong>Single-request prefill and decode</strong></summary>
+
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/readme/single-mobile.svg">
+  <source type="image/svg+xml" srcset="assets/readme/single.svg">
+  <img src="assets/readme/single-mobile.png" width="100%" alt="Single-request throughput in tok/s. Orange shows decode and blue shows 8K prefill. In order for Qwen4 Q4, Q8, BF16 and Flash-Next IQ2, IQ3, IQ4. RTX 4090 decode 293.6, 177.9, 86.3, 109.8, 103.2, 89.7. Prefill 6773, 5729, 3049, 2984, 3087, 2922. RTX 5090 decode 449.0, 307.1, 136.4, 178.5, 160.3, 130.2. Prefill 9236, 7330, 5308, 3894, 3874, 3905.">
+</picture>
+
+</details>
+
+<details>
+<summary><h2>BigRabbit quantization</h2> &ensp; <sub>Coming&nbsp;soon · More formats for every supported model</sub></summary>
+
+Built on [NoWag-VQ](https://arxiv.org/abs/2504.14569), BigRabbit quantization uses **12.4% less GPU memory per Flash-Next expert** on average than GGUF IQ2_XS and scores **93.3% vs. 76.7%** on AIME 2026.
+
+<picture><source type="image/svg+xml" srcset="assets/readme/quality-delta.svg"><img src="assets/readme/quality-delta.png" width="100%" alt="Selected Flash-Next accuracy scores for GGUF IQ2_XS, BigRabbit and NVFP4. Average on-GPU expert sizes are 1.44, 1.26 and 2.76 MB respectively. BigRabbit and NVFP4 both scored 93.3% on AIME 2026."></picture>
+
+[Full results and runtimes](docs/quality.md) · [Download weights](https://huggingface.co/Samfisheryu/Qwen3.8-flash-next-nowag-2bit)
+
+</details>
+
+## Quick start
+
+> [!TIP]
+> On your GPU machine, paste this into **Codex**, **Claude Code**, or another coding agent.
+>
+> ```text
+> Install BigRabbit from https://github.com/ProjectDMX/BigRabbit
+> Check my GPU, RAM, and free disk space. Recommend a model that fits.
+> Show me the download size and wait for my approval before downloading it.
+> Then start the model and send a test message in DSH Web.
+> Once you get a reply, leave it running and give me the login link.
+> ```
+
+**Install** · Linux x86-64 · NVIDIA GPU · Bash / Zsh · [Requirements](docs/install.md#requirements)
+
+```bash
+source <(curl -fsSL https://github.com/ProjectDMX/BigRabbit/releases/latest/download/install.sh) --yes
+br start
+```
+
+Choose a [model and version](docs/cli.md#br-start), then press <kbd>Enter</kbd> to open [DSH Web](docs/cli.md#dsh).
+
+<p align="center">
+  <a href="assets/readme/br-select.png"><img src="assets/readme/br-select.png" width="356" alt="BigRabbit model families and local version counts"></a>
+  <a href="assets/readme/br-ready.png"><img src="assets/readme/br-ready.png" width="356" alt="Startup log excerpt showing the server is ready and DSH Web has opened"></a>
+</p>
+
+<details>
+<summary><strong>Developers · Build from source</strong></summary>
+
+Requires uv and the [CUDA 13.x build tools](docs/install.md#install-from-source).
+
+```bash
+git clone https://github.com/ProjectDMX/BigRabbit.git
+cd BigRabbit
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install --python .venv/bin/python -e ".[accel]"
+br start
+```
+
+In a new terminal, run `source .venv/bin/activate` from the `BigRabbit` directory before using `br`.
+
+</details>
+
+### Chat and monitor
+
+Run [`br monitor`](docs/monitoring.md#br-monitor) to see throughput and GPU memory use.
+
+<p align="center">
+  <a href="assets/readme/dsh-web.png"><img src="assets/readme/dsh-web.png" width="356" alt="Example conversation in DSH Web"></a>
+  <a href="assets/readme/monitor.png"><img src="assets/readme/monitor.png" width="356" alt="Live throughput and GPU memory use in br monitor"></a>
+</p>
+
+## Research & Citation
+
+<p align="center">
+  <img src="assets/readme/affiliations.png" width="488" alt="University of Maryland and UCLA">
+</p>
+
+<p align="center">
+  <a href="https://frootlab.cs.umd.edu/">FROOT Lab, University of Maryland</a> ·
+  <a href="https://drlinyang.net/">UCLA</a>
+</p>
+
+<details>
+<summary><strong>Engine performance</strong> · <a href="https://arxiv.org/abs/2612.22935">BigRabbit</a></summary>
+
+```bibtex
+@misc{yu2026bigrabbitconcurrentlocalmoe,
+  title  = {{BigRabbit}: Concurrent Local {MoE} Serving with Dynamic
+            Right-Sized Batching},
+  author = {Nengneng Yu and Peiqing Chen and Yuchen You and Sixian Xiong
+            and Yibo Zhao and Lin Yang and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2612.22935},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.AI},
+  url    = {https://arxiv.org/abs/2612.22935}
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Model-internal monitoring &amp; safety</strong> · <a href="https://arxiv.org/abs/2605.11093">DMI-Lib</a> · <a href="https://arxiv.org/abs/2612.25579">SafeServe</a></summary>
+
+```bibtex
+@misc{yu2026enablingperformantflexiblemodelinternal,
+  title  = {Enabling Performant and Flexible Model-Internal Observability
+            for {LLM} Inference},
+  author = {Nengneng Yu and Sixian Xiong and Yibo Zhao and Wei Wang
+            and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2605.11093},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.LG},
+  url    = {https://arxiv.org/abs/2605.11093}
+}
+```
+
+```bibtex
+@misc{zhao2026safeservesecuringllmagents,
+  title  = {{SafeServe}: Securing {LLM} Agents via Introspective Serving},
+  author = {Yibo Zhao and Yunze Zhao and Nengneng Yu and Sixian Xiong
+            and Zaoxing Liu},
+  year   = {2026},
+  eprint = {2612.25579},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.CR},
+  url    = {https://arxiv.org/abs/2612.25579}
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Quantization</strong> · <a href="https://doi.org/10.52202/087201-0243">NoWag</a></summary>
+
+```bibtex
+@inproceedings{liu2025nowag,
+  title  = {{NoWag}: A Unified Framework for Shape Preserving Compression
+            of Large Language Models},
+  author = {Lawrence Liu and Inesh Chakrabarti and Yixiao Li
+            and Mengdi Wang and Tuo Zhao and Lin F. Yang},
+  booktitle = {Second Annual Conference on Language Modeling (COLM 2025)},
+  publisher = {COLM (Conference on Language Modeling)},
+  year   = {2025},
+  pages  = {6348--6369},
+  doi    = {10.52202/087201-0243},
+  url    = {https://doi.org/10.52202/087201-0243}
+}
+```
+
+</details>
+
+## Acknowledgments
+
+The monitoring stack uses DMI for data transfer, MISO for probe scoring and
+SafeServe for policy evaluation. We thank the contributors to
+[FreeToken](https://github.com/FlashML-org/FreeToken),
+[mini-sglang](https://github.com/sgl-project/mini-sglang),
+[SGLang](https://github.com/sgl-project/sglang), [vLLM](https://github.com/vllm-project/vllm),
+[FlashInfer](https://github.com/flashinfer-ai/flashinfer),
+[flash-linear-attention](https://github.com/fla-org/flash-linear-attention),
+[LightLLM](https://github.com/ModelTC/lightllm) and [llama.cpp](https://github.com/ggml-org/llama.cpp).
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache 2.0](LICENSE) · [Third-party notices](NOTICE) · [Visual credits](assets/readme/SOURCES.md)

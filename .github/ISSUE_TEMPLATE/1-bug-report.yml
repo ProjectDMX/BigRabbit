@@ -1,0 +1,28 @@
+# Adapted by the BigRabbit contributors from sgl-project/sglang, .github/ISSUE_TEMPLATE/1-bug-report.yml (Apache-2.0).
+name: Bug report
+description: Report a crash, incorrect output, or unexpected behavior.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove keys, DSH login links, and private prompts. For a possible vulnerability, follow our [security policy](https://github.com/ProjectDMX/BigRabbit/blob/main/SECURITY.md).
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you expect? Include the relevant error or a short example of the incorrect output.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we reproduce it?
+      description: Include the launch command, exact model and quantization, and a minimal request or sequence of actions.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Include `br --version` or the commit, GPU model and count, driver version, host RAM, and Safety mode if known.
+    validations:
+      required: true

@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="279" xml:lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">Flash-Next 在部分基准测试上的准确率。大白兔相对 GGUF IQ2_XS 的准确率提升以百分点计。NVFP4 为 4 位量化参考。</title>
+  <style>
+    text { font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#202632 }
+    .heading { font-size:16px; font-weight:700 }
+    .label { font-size:13px; fill:#566474 }
+    .axis { fill:#d6dde4 }
+    .shade { fill:#f6f8fa }
+    .base { fill:#7a899d }
+    .lead { fill:#ee6638 }
+    .link { stroke:#ffab8e; stroke-width:3 }
+    .ref { fill:#28729a }
+    .scores text { font:14px "Liberation Mono",Consolas,monospace }
+    .gguf { transform:translateX(66%) }
+    .ours { transform:translateX(75%) }
+    .nvfp { transform:translateX(84.5%) }
+    .diff { transform:translateX(99%) }
+    .diff text { fill:#566474 }
+    .ours text, .ours.label { fill:#bd4219; font-weight:700 }
+    .nvfp.label { fill:#28729a }
+    .diff tspan { font:12px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif }
+    .compact { display:none }
+    @media (max-width:760px) {
+      .scores text { font-size:13px }
+    }
+    @media (prefers-color-scheme:dark) {
+      text { fill:#eff3fa }
+      .label, .diff text { fill:#acbbcc }
+      .axis { fill:#303b49 }
+      .shade { fill:#141b23 }
+      .base { fill:#93a7bd }
+      .lead { fill:#ff936e }
+      .link { stroke:#975943 }
+      .ref, .nvfp.label { fill:#75c7e6 }
+      .ours text, .ours.label { fill:#ff9e71 }
+    }
+    @media (max-width:685px) {
+      .wide, .diff { display:none }
+      .compact { display:block }
+      .gguf { transform:translateX(55%) }
+      .ours { transform:translateX(78%) }
+      .nvfp { transform:translateX(99%) }
+      .scores text, text { font-size:13px }
+      .label { font-size:12px }
+    }
+    @media (max-width:350px) {
+      text, .scores text { font-size:11.5px }
+      .label { font-size:11px }
+      .heading { font-size:14px }
+    }
+  </style>
+  <text y="16" class="heading wide">Flash-Next 在部分基准测试上的准确率</text>
+  <g class="wide" transform="translate(0 11)">
+    <g style="transform:translateX(calc(100% - 355px))">
+      <circle r="4.5" class="base"/><text class="label" x="11" y="5">GGUF IQ2_XS</text>
+      <circle cx="118" r="4.5" class="lead"/><text class="label" x="129" y="5">大白兔</text>
+      <rect class="ref" x="196" y="-6" width="3" height="13"/><text class="label" x="206" y="5">NVFP4（4 位量化参考）</text>
+    </g>
+  </g>
+  <text class="compact heading" y="16">Flash-Next 准确率</text>
+  <text class="compact label" x="99%" text-anchor="end" y="16">NVFP4（4 位量化参考）</text>
+  <text class="label" x="5" y="45">基准测试</text>
+  <g text-anchor="end">
+    <g class="gguf"><text class="label" y="45">IQ2_XS</text></g>
+    <g class="ours"><text class="label" y="45">大白兔</text></g>
+    <g class="nvfp"><text class="label" y="45">NVFP4</text></g>
+    <g class="diff"><text class="label" y="45">较 IQ2_XS</text></g>
+  </g>
+  <g class="shade">
+    <rect y="56" width="100%" height="34"/>
+    <rect y="124" width="100%" height="34"/>
+    <rect y="192" width="100%" height="34"/>
+  </g>
+  <svg class="wide" x="18%" width="37%" height="227" overflow="visible">
+    <g class="axis">
+      <rect x="0%" y="56" width="1" height="170"/><text class="label" text-anchor="middle" x="0%" y="45">0%</text>
+      <rect x="25%" y="56" width="1" height="170"/><text class="label" text-anchor="middle" x="25%" y="45">25</text>
+      <rect x="50%" y="56" width="1" height="170"/><text class="label" text-anchor="middle" x="50%" y="45">50</text>
+      <rect x="75%" y="56" width="1" height="170"/><text class="label" text-anchor="middle" x="75%" y="45">75</text>
+      <rect x="100%" y="56" width="1" height="170"/><text class="label" text-anchor="middle" x="100%" y="45">100%</text>
+    </g>
+    <g transform="translate(0 73)">
+      <line x1="76.6667%" x2="93.3333%" class="link"/>
+      <rect x="93.3333%" y="-10" width="3" height="20" rx="1" class="ref" transform="translate(-1.5)"/>
+      <circle cx="76.6667%" r="5" class="base"/>
+      <circle cx="93.3333%" r="5" class="lead"/>
+    </g>
+    <g transform="translate(0 107)">
+      <line x1="72.7273%" x2="84.8485%" class="link"/>
+      <rect x="93.9394%" y="-10" width="3" height="20" rx="1" class="ref" transform="translate(-1.5)"/>
+      <circle cx="72.7273%" r="5" class="base"/>
+      <circle cx="84.8485%" r="5" class="lead"/>
+    </g>
+    <g transform="translate(0 141)">
+      <line x1="5.0000%" x2="16.6667%" class="link"/>
+      <rect x="25.8333%" y="-10" width="3" height="20" rx="1" class="ref" transform="translate(-1.5)"/>
+      <circle cx="5.0000%" r="5" class="base"/>
+      <circle cx="16.6667%" r="5" class="lead"/>
+    </g>
+    <g transform="translate(0 175)">
+      <line x1="56.0000%" x2="65.6667%" class="link"/>
+      <rect x="68.3333%" y="-10" width="3" height="20" rx="1" class="ref" transform="translate(-1.5)"/>
+      <circle cx="56.0000%" r="5" class="base"/>
+      <circle cx="65.6667%" r="5" class="lead"/>
+    </g>
+    <g transform="translate(0 209)">
+      <line x1="76.2626%" x2="81.3131%" class="link"/>
+      <rect x="87.8788%" y="-10" width="3" height="20" rx="1" class="ref" transform="translate(-1.5)"/>
+      <circle cx="76.2626%" r="5" class="base"/>
+      <circle cx="81.3131%" r="5" class="lead"/>
+    </g>
+  </svg>
+  <text x="5" y="78">AIME ’26</text>
+  <text x="5" y="112">HMMT Feb ’26</text>
+  <text x="5" y="146">ARC-AGI-2</text>
+  <text x="5" y="180">IFBench</text>
+  <text x="5" y="214">GPQA Diamond</text>
+  <rect width="100%" height="1" y="234" class="axis"/>
+  <text class="wide" x="5" y="262" style="font-weight:600">每个专家平均占用的显存</text>
+  <text class="wide label" x="190" y="262">大白兔比 NVFP4 节省 54.3%</text>
+  <text class="compact" x="5" y="262">平均显存（MB/专家）</text>
+  <g text-anchor="end" class="scores">
+    <g class="gguf">
+      <text y="78">76.7%</text>
+      <text y="112">72.7%</text>
+      <text y="146">5.0%</text>
+      <text y="180">56.0%</text>
+      <text y="214">76.3%</text>
+      <text y="262">1.44<tspan class="wide"> MB</tspan></text>
+    </g>
+    <g class="ours">
+      <text y="78">93.3%</text>
+      <text y="112">84.8%</text>
+      <text y="146">16.7%</text>
+      <text y="180">65.7%</text>
+      <text y="214">81.3%</text>
+      <text y="262">1.26<tspan class="wide"> MB</tspan></text>
+    </g>
+    <g class="nvfp">
+      <text y="78">93.3%</text>
+      <text y="112">93.9%</text>
+      <text y="146">25.8%</text>
+      <text y="180">68.3%</text>
+      <text y="214">87.9%</text>
+      <text y="262">2.76<tspan class="wide"> MB</tspan></text>
+    </g>
+    <g class="diff">
+      <text y="78">+16.7<tspan> 个百分点</tspan></text>
+      <text y="112">+12.1<tspan> 个百分点</tspan></text>
+      <text y="146">+11.7<tspan> 个百分点</tspan></text>
+      <text y="180">+9.7<tspan> 个百分点</tspan></text>
+      <text y="214">+5.1<tspan> 个百分点</tspan></text>
+      <text y="262">−12.4%</text>
+    </g>
+  </g>
+</svg>

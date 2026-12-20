@@ -1,0 +1,74 @@
+Synthetic reference manual: a warehouse event processor
+
+The examples below are invented benchmark input. They do not describe a deployed
+service. Events have a tenant, item identifier, action, quantity and sequence.
+Validate a batch before applying changes. Preserve the order of accepted events.
+An identical repeated event identifier is ignored; conflicting duplicates fail.
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+
+@dataclass(frozen=True)
+class Event:
+    sequence: int
+    tenant: str
+    item: str
+    action: str
+    quantity: int
+
+def apply_events(initial, events):
+    balances = dict(initial)
+    history = []
+    for event in events:
+        key = (event.tenant, event.item)
+        before = balances.get(key, 0)
+        change = event.quantity if event.action == "receive" else -event.quantity
+        after = before + change
+        if after < 0:
+            raise ValueError("insufficient inventory")
+        balances[key] = after
+        history.append((event.sequence, key, before, after))
+    return balances, history
+
+def ordered_batches(records, capacity):
+    batch, units = [], 0
+    for record in records:
+        if batch and units + record["units"] > capacity:
+            yield batch
+            batch, units = [], 0
+        batch.append(record)
+        units += record["units"]
+    if batch:
+        yield batch
+
+def subtotal(lines):
+    amount = sum((Decimal(line["price"]) * line["quantity"] for line in lines), Decimal(0))
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+def dependencies_in_order(nodes, edges):
+    outgoing, incoming = defaultdict(list), dict.fromkeys(nodes, 0)
+    for source, target in edges:
+        outgoing[source].append(target)
+        incoming[target] += 1
+    ready = deque(sorted(node for node in nodes if incoming[node] == 0))
+    result = []
+    while ready:
+        node = ready.popleft()
+        result.append(node)
+        for target in sorted(outgoing[node]):
+            incoming[target] -= 1
+            if incoming[target] == 0:
+                ready.append(target)
+    if len(result) != len(nodes):
+        raise ValueError("cyclic dependency")
+    return result
+
+Operational notes
+
+Batch boundaries preserve input order. The caller owns retry policy and records
+the last committed sequence only after successful application of the whole batch.
+Decimal values are read from strings; binary floating point is not used for money.
+Dependency ordering must include isolated nodes. Detect a cycle before publishing
+an incomplete plan. Fresh result dictionaries prevent changes to caller inputs.
+Review examples with empty batches, duplicate events and exact capacity boundaries.
