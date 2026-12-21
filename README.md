@@ -9,7 +9,7 @@
   <a href="#supported-models">Models</a> &ensp;·&ensp;
   <a href="docs/safety.md">Safety</a> &ensp;·&ensp;
   <a href="https://arxiv.org/abs/2612.22935">Technical Report</a> &ensp;·&ensp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm"><img src="assets/readme/slack.png" width="18" align="middle" alt="">&nbsp;Slack</a>
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm"><img src="assets/readme/slack.png" width="18" align="center" alt="">&nbsp;Slack</a>
 </p>
 
 <p align="center"><picture>
