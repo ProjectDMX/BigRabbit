@@ -5,11 +5,11 @@
 
 <p align="center">
   <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a><br>
-  <a href="#quick-start"><strong>Quick start</strong></a> &ensp;·&ensp;
-  <a href="#supported-models">Models</a> &ensp;·&ensp;
-  <a href="docs/safety.md">Safety</a> &ensp;·&ensp;
-  <a href="https://arxiv.org/abs/2612.22935">Technical Report</a> &ensp;·&ensp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">Slack</a>
+  <a href="#quick-start"><strong>🚀&nbsp;Quick start</strong></a> &ensp;·&ensp;
+  <a href="#supported-models">📦&nbsp;Models</a> &ensp;·&ensp;
+  <a href="docs/safety.md">🛡️&nbsp;Safety</a> &ensp;·&ensp;
+  <a href="https://arxiv.org/abs/2612.22935">📄&nbsp;Technical Report</a> &ensp;·&ensp;
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">💬&nbsp;Slack</a>
 </p>
 
 <p align="center"><picture>
