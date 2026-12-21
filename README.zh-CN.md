@@ -9,7 +9,7 @@
   <a href="#支持的模型">模型</a> &emsp;·&emsp;
   <a href="docs/zh-CN/safety.md">安全功能</a> &emsp;·&emsp;
   <a href="https://arxiv.org/abs/2612.22935">论文</a> &emsp;·&emsp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm"><img src="assets/readme/slack.png" width="18" align="center" alt="">&nbsp;Slack 社区</a>
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">Slack 社区</a>
 </p>
 
 <p align="center"><picture>
