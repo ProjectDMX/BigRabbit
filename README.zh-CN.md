@@ -5,11 +5,11 @@
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong><br>
-  <a href="#快速开始"><strong>快速开始</strong></a> &emsp;·&emsp;
-  <a href="#支持的模型">模型</a> &emsp;·&emsp;
-  <a href="docs/zh-CN/safety.md">安全功能</a> &emsp;·&emsp;
-  <a href="https://arxiv.org/abs/2612.22935">论文</a> &emsp;·&emsp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">Slack 社区</a>
+  <a href="#快速开始"><strong>🚀&nbsp;快速开始</strong></a> &emsp;·&emsp;
+  <a href="#支持的模型">📦&nbsp;模型</a> &emsp;·&emsp;
+  <a href="docs/zh-CN/safety.md">🛡️&nbsp;安全功能</a> &emsp;·&emsp;
+  <a href="https://arxiv.org/abs/2612.22935">📄&nbsp;论文</a> &emsp;·&emsp;
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">💬&nbsp;Slack 社区</a>
 </p>
 
 <p align="center"><picture>
