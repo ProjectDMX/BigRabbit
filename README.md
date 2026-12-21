@@ -31,10 +31,10 @@ Linux x86-64 · NVIDIA Ampere or newer · CUDA 13 · [Memory guide](docs/gguf-me
 
 ## White-Box Serving
 
-You trust your personal AI agent to manage your digital life. **So don't run it in a black box.**
+You trust your personal AI agent to manage your digital life. **So don't run it as a black box or closed API.**
 
 BigRabbit lets you monitor your agent’s internal reasoning in real time and gives you the final say on any action it flags.
-
+ 
 ### Safety First
 
 A model can show signs of doubt and still fall for a prompt injection or jailbreak. BigRabbit uses these internal signals to detect and prevent unsafe actions. [SafeServe ↗](https://arxiv.org/abs/2612.25579)
