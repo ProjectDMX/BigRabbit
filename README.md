@@ -1,7 +1,7 @@
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bigrabbit-title-dark.png">
-  <img src="assets/readme/bigrabbit-title-light.png" width="460" alt="BigRabbit — White-Box Serving for Local AI">
-</picture></p>
+<p align="center">
+  <img src="assets/readme/bigrabbit-title-light.png#gh-light-mode-only" width="460" alt="BigRabbit — White-Box Serving for Local AI">
+  <img src="assets/readme/bigrabbit-title-dark.png#gh-dark-mode-only" width="460" alt="BigRabbit — White-Box Serving for Local AI">
+</p>
 
 <p align="center">
   <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a><br>

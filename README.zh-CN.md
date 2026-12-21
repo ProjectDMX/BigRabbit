@@ -1,7 +1,7 @@
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bigrabbit-title-zh-dark.png">
-  <img src="assets/readme/bigrabbit-title-zh-light.png" width="404" alt="大白兔（BigRabbit）· 只属于你的白盒推理引擎">
-</picture></p>
+<p align="center">
+  <img src="assets/readme/bigrabbit-title-zh-light.png#gh-light-mode-only" width="404" alt="大白兔（BigRabbit）· 只属于你的白盒推理引擎">
+  <img src="assets/readme/bigrabbit-title-zh-dark.png#gh-dark-mode-only" width="404" alt="大白兔（BigRabbit）· 只属于你的白盒推理引擎">
+</p>
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong><br>
