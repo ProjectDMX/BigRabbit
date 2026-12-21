@@ -8,7 +8,8 @@
   <a href="#快速开始"><strong>快速开始</strong></a> &ensp;·&ensp;
   <a href="#支持的模型">模型</a> &ensp;·&ensp;
   <a href="docs/zh-CN/safety.md">安全功能</a> &ensp;·&ensp;
-  <a href="https://arxiv.org/abs/2612.22935">论文</a>
+  <a href="https://arxiv.org/abs/2612.22935">论文</a> &ensp;·&ensp;
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm"><img src="assets/readme/slack.png" width="18" align="middle" alt="">&nbsp;Slack 社区</a>
 </p>
 
 <p align="center"><picture>
