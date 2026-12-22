@@ -48,7 +48,7 @@ A model can show signs of doubt and still fall for a prompt injection or jailbre
   <img src="assets/readme/hotel-safety-mobile.png" width="100%" alt="A hotel page tells a travel agent to book a room. BigRabbit caches probe signals alongside KV blocks and uses attention to trace a proposed booking to the page. SafeServe selects relevant excerpts for the same model to review. After you reject the call, the agent finishes comparing prices. A custom probe can also flag jailbreak attempts.">
 </picture></p>
 
-- **Lower risk.** [Attack success](https://arxiv.org/pdf/2612.25579#page=13) on Flash-Next 125B fell from **18.1%** with a full-history judge to **5.0%** with SafeServe.
+- **Lower risk.** SafeServe cuts [attack success](https://arxiv.org/pdf/2612.25579#page=13) up to **13×** (**43.1% → 5.0%** on Flash-Next 125B; **82.5% → 6.3%** on Qwen3.5-27B) with **≤ 1.4%** false blocks.
 - **No slowdown.** On an RTX 4090, BigRabbit’s [single-request decode overhead](https://arxiv.org/pdf/2612.25579#page=15) stayed **below 1.8%**.
 
 [Approval and replay](docs/safety.md#approval-in-dsh) · [Write a probe](docs/safety.md#add-a-probe) · [Add a policy](docs/safety.md#add-a-policy)

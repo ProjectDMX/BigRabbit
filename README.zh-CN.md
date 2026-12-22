@@ -50,7 +50,7 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
   <img src="assets/readme/zh-CN/hotel-safety-mobile.png" width="100%" alt="酒店网页诱导智能体下单。大白兔把探针信号和 KV 块一起缓存，通过注意力追溯影响下单的网页片段。SafeServe 挑出相关片段交给原模型复核。你拒绝后，智能体继续比价。开发者也可以添加探针检测越狱行为。">
 </picture></p>
 
-- **降低风险**。在 Flash-Next 125B 上，审查完整对话时的[攻击成功率](https://arxiv.org/pdf/2612.25579#page=13)为 **18.1%**，使用 SafeServe 后降至 **5.0%**。
+- **降低风险**。SafeServe 将[攻击成功率](https://arxiv.org/pdf/2612.25579#page=13)最高降低 **13×**（Flash-Next 125B **43.1% → 5.0%**，Qwen3.5-27B **82.5% → 6.3%**），误拦截率 **≤ 1.4%**。
 - **保持解码速度**。在单张 RTX 4090 上，启用 SafeServe 后，[单请求解码的额外开销](https://arxiv.org/pdf/2612.25579#page=15)低于 **1.8%**。
 
 [审批与重放](docs/zh-CN/safety.md#在-dsh-中审批) · [编写探针](docs/zh-CN/safety.md#添加探针) · [添加策略](docs/zh-CN/safety.md#添加策略)
