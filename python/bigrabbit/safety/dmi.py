@@ -27,7 +27,8 @@ def layout_for(batch):
                 ranges[i] = end - 1, end
         return replace(layout, token_ranges=tuple(ranges), dim0_offsets=tuple(offsets))
     # A device-planned verify can leave empty requests between live rows.
-    starts, lengths = torch.stack((batch.query_starts_device, batch.query_lengths_device)).tolist()
+    starts, lengths = (batch.query_rows if batch.query_rows is not None else
+                       torch.stack((batch.query_starts_device, batch.query_lengths_device)).tolist())
     return device_rows_layout(batch.reqs, starts, lengths, str)
 
 
@@ -60,7 +61,7 @@ class Transport:
     def drain(self, *, retiring=False):
         # DMI synchronizes the calling stream. Completion already waited for this
         # step's output event, but the scheduling stream can depend on the next
-        # forward. Only retirement needs to drain those later producers too.
+        # forward. Only a cancellation or an idle engine drains those later producers too.
         with torch.cuda.stream(self.producer_stream if retiring else self.delivery_stream):
             self.engine.drain_to_sink_and_wait()
 

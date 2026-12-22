@@ -114,6 +114,16 @@ class Results:
     def held_tokens(self) -> int:
         return sum(self.held.values())
 
+    @property
+    def safety(self) -> dict | None:
+        """The Safety monitor's cumulative commit time, None without one."""
+        return dict(self.observations.timing) if self.observations is not None else None
+
+    def drain(self) -> None:
+        """Retire what in-flight forwards still observe, so that request IDs can be reused."""
+        if self.observations is not None:
+            self.observations.drain()
+
     def cancel(self, uid: int, error: str | None = None) -> None:
         if self.observations is not None:
             self.observations.finish(uid, "error" if error else "cancelled", error)

@@ -16,7 +16,7 @@ def monitor(path):
                              policies=SimpleNamespace(active=False))
     m = runtime.Monitor(config)
     m.projection = SimpleNamespace(groups={}, cached=(), columns={})
-    m.executor = SimpleNamespace(start=lambda uid, prompt: {}, run=lambda steps, score: score(),
+    m.executor = SimpleNamespace(start=lambda uid, prompt: {}, scopes=lambda record: (), run=lambda steps, score: score(),
                                  score=lambda *args: None, finalize=lambda record: None,
                                  cancel=lambda uid: None, close=lambda: None)
     return m

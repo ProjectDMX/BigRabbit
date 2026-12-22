@@ -6,12 +6,13 @@ import json
 import logging
 from queue import SimpleQueue
 from threading import Lock, Thread
+from time import perf_counter
 
 import torch
 from bigrabbit.third_party.safeserve import OutputGate
 from bigrabbit.tokenizer.roles import InvalidSegment
 
-from .observations import Prefix, Rows
+from .observations import AttentionFold, PageMass, Prefix, Round, Rows
 from .policy import Evidence
 from .probes import Report
 from .projection import Projection
@@ -19,11 +20,16 @@ from .roles import bind_roles
 from .safeserve import Halt
 
 
+# A commit's consecutive phases: ring delivery and routing, row assembly, page masses,
+# probe scores, then policies with the reports.
+PHASES = ("drain", "rows", "attention", "score", "policy")
+
+
 def _report_line(report):
     # The C JSON encoder can hold the GIL for an entire multi-MB attention trace.
     # Encode a few rows at a time, then append only a complete, validated line.
     def encode(value):
-        return json.dumps(value, allow_nan=False, separators=(",", ":"))
+        return json.dumps(value, allow_nan=False, separators=(",", ":"), default=PageMass.dict)
 
     rows = report.get("attention", ())
     batch = 16
@@ -48,12 +54,14 @@ class Monitor:
         self.full_prompt = config.full_prompt
         self.roles = None
         self.records = {}
+        self.fold = AttentionFold()
         self.executor = None  # started by bind
         self._reports = SimpleQueue()
         self._writer = None
         self._writer_lock = Lock()
         self._closed = False
         self._report_error = None
+        self.timing = dict.fromkeys(("commits_total", "commit_ms_total", *(f"{p}_ms_total" for p in PHASES)), 0)
 
     def bind(self, device):
         from .miso import Executor
@@ -123,29 +131,46 @@ class Monitor:
             record.finish(status, error)
             self.executor.cancel(uid)
 
+    def drain(self):
+        if self.executor is not None:
+            self.executor.drain()
+
     def commit(self, steps):
         errors, decisions, prefixes = {}, {}, {}
 
         # Inference mode is thread-local. This callback runs on MISO's consumer.
         @torch.inference_mode()
         def score():
-            for step in steps:
-                record = self.records[step.uid]
+            marks.append(perf_counter())
+            rounds = [self.records[step.uid].observe(step) for step in steps]
+            marks.append(perf_counter())
+            self.fold([r for r in rounds if r.error is None])
+            marks.append(perf_counter())
+            self.executor.score([r for r in rounds if r.error is None], self.projection.columns)
+            marks.append(perf_counter())
+            for step, r in zip(steps, rounds):
+                record = r.record
                 try:
-                    prefixes[step.uid] = record.commit(step)
+                    prefixes[step.uid] = record.commit(step, r)
                     if record.gate is not None or record.assessment:
                         decisions[step.uid] = record.publish, record.assessment
                 except Halt as exc:
                     errors[step.uid] = str(exc), "safety_halted"
                 except Exception as exc:
                     errors[step.uid] = str(exc), "monitoring_failed"
+            marks.append(perf_counter())
 
+        marks = [perf_counter()]
         self.executor.run(steps, score)
         for step in steps:
             if step.finished or step.uid in errors:
                 del self.records[step.uid]
                 if step.uid in errors:
                     self.executor.cancel(step.uid)
+        self.timing["commits_total"] += 1
+        self.timing["commit_ms_total"] += 1000 * (perf_counter() - marks[0])
+        for phase, start, end in zip(PHASES, marks, marks[1:]):
+            self.timing[f"{phase}_ms_total"] += 1000 * (end - start)
         return errors, decisions, prefixes
 
 
@@ -162,6 +187,9 @@ class Record:
         self.tool_inputs = tool_inputs
         self.tools = tools
         self.rejected_calls = rejected_calls or {}
+        # The input's scopes are over once the output starts.
+        self.input_scopes = list(monitor.executor.scopes(self))
+        self.output_scopes = [scope for scope in self.input_scopes if scope[-1] > prompt]
         self.verdicts = {}
         self.assessment = None
         self.gate = None
@@ -174,20 +202,40 @@ class Record:
             self.tracker = monitor.roles.tracker(tokens)
             self.images = monitor.roles.image_spans(tokens, images) if images else []
 
+    def scopes(self, start):
+        return self.output_scopes if start >= self.prompt else self.input_scopes
+
     def publish(self, frame, finished):
         if self.gate is None:
             return (frame,)
         self.gate.push_frame(frame)
         return self.gate.close(True).frames if finished else ()
 
-    def commit(self, step):
+    def observe(self, step):
+        """Collect a step's rows. Attention and scores follow for the whole batch at once."""
+        r = Round(self, step.start, step.end)
+        layers = self.monitor.config.attention_layers
+        try:
+            r.inputs, r.data = self.rows.inputs(
+                self.monitor.projection, step.start, step.end, step.finished, step.prefix)
+            if layers:
+                r.query = max(step.start, self.prompt - 1)
+                r.blocks = self.rows.attention(layers, r.query, step.end)
+        except Exception as exc:
+            r.error = exc
+        return r
+
+    def commit(self, step, r):
         previous = self.completion
         try:
-            data = self._advance(step.tokens, step.start, step.end, step.finished, step.prefix)
+            if r.error is not None:
+                raise r.error
+            self.attention.extend(r.attention)
+            self._advance(step.tokens, step.finished)
             if step.finished:
                 self.monitor.executor.finalize(self)
                 self.finish("complete")
-            return data
+            return r.data
         except Exception as exc:
             self.discard_step(previous, step.start)
             halted = isinstance(exc, (Halt, InvalidSegment))
@@ -195,18 +243,10 @@ class Record:
             self.finish("error", error)
             raise (Halt if halted else ValueError)(error) from exc
 
-    def _advance(self, tokens, start, end, finished, prefix):
-        config = self.monitor.config
-        projection = self.monitor.projection
-        inputs, data = self.rows.inputs(projection, start, end, finished, prefix)
-        if config.attention_layers:
-            self.attention.extend(self.rows.attention(
-                config.attention_layers, max(start, self.prompt - 1), end))
-        self.monitor.executor.score(self, start, end, inputs, projection.columns)
-        if config.policies.active:
+    def _advance(self, tokens, finished):
+        if self.monitor.config.policies.active:
             self._evaluate(tokens, finished)
         self.completion = len(tokens) - self.prompt
-        return data
 
     def _evaluate(self, tokens, finished):
         policies = self.monitor.config.policies

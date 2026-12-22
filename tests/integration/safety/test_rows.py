@@ -4,6 +4,7 @@ import random
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 import torch
 
@@ -15,6 +16,10 @@ HIDDEN, LINEAR = ("hidden", 1), ("linear", 3)
 
 def rows(n, width=2, offset=0.):
     return torch.arange(n * width, dtype=torch.float32).reshape(n, width) + offset
+
+
+def linear(n, width=2, offset=0.):
+    return rows(n, width, offset).numpy()
 
 
 def make(cached=(LINEAR,), windows=None):
@@ -36,12 +41,12 @@ def test_add_rewinds_between_complete_rows():
 
 def test_add_keeps_head_groups_of_one_row_together():
     _, r = make()
-    first, second = rows(8), rows(8, offset=50.)
+    first, second = linear(8), linear(8, offset=50.)
     r.add(LINEAR, 0, first)
     # The second head group starts at the same position. It is not a rewind.
     r.add(LINEAR, 0, second)
     assert len(r.pending[LINEAR]) == 2
-    assert torch.equal(r.take(LINEAR, 0, 8), torch.cat([first, second], dim=1))
+    assert np.array_equal(r.take(LINEAR, 0, 8), np.concatenate([first, second], axis=1))
 
 
 def test_add_at_exact_boundary_appends():
@@ -105,10 +110,10 @@ def packets(r, x, start, end):
 def test_inputs_history_covers_the_request(seed, reused):
     random.seed(seed)
     projection, r = make(windows={HIDDEN: ((5, 9),)})
-    x = rows(40, width=4)
+    x = linear(40, width=4)
     prefix = None
     if reused:
-        head, tail = Prefix(reused, x[:reused]).split(3)
+        head, tail = Prefix(reused, torch.from_numpy(x[:reused])).split(3)
         prefix = [head, tail]
     ends = sorted(random.sample(range(reused + 1, 40), 3)) + [40]
     start = 0
@@ -119,12 +124,12 @@ def test_inputs_history_covers_the_request(seed, reused):
             r.add(HIDDEN, window[0], rows(window[1] - window[0]))
         inputs, data = r.inputs(projection, start, end, end == 40, prefix)
         # The retained history always covers exactly [0, end).
-        assert sum(len(h) for h in r.history) == end
+        assert sum(len(blocks[0]) for blocks in r.history) == end
         first, value = inputs[LINEAR]
         assert first == start
-        assert torch.equal(value, x[start:end] if not prefix else x[:end])
+        assert np.array_equal(value, x[start:end] if not prefix else x[:end])
         if start == 0 or end == 40:
-            assert len(r.history) == 1 and torch.equal(data, x[:end])
+            assert len(r.history) == 1 and np.array_equal(data, x[:end])
         else:
             assert data is None
         assert (inputs[HIDDEN][0] if HIDDEN in inputs else None) == (
@@ -134,8 +139,8 @@ def test_inputs_history_covers_the_request(seed, reused):
 
 def test_rows_less_prefix_is_rejected():
     projection, r = make()
-    r.add(LINEAR, 4, rows(4))
-    r.add(LINEAR, 4, rows(4))
+    r.add(LINEAR, 4, linear(4))
+    r.add(LINEAR, 4, linear(4))
     with pytest.raises(ValueError, match="reused prefix has no observation rows"):
         r.inputs(projection, 0, 8, True, [Prefix(4)])
     assert r.history == []

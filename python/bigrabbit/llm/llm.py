@@ -160,6 +160,7 @@ class LLM(Scheduler):
             self.run_forever()
         except RequestAllFinished:
             self.flow.cache.drain()
+            self.flow.results.drain()  # the next call numbers its requests from zero again
         results: List[Dict[str, str | List[int]]] = []
         for i, status in enumerate(self.statuses):
             if status.error is not None:

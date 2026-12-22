@@ -44,7 +44,17 @@ class Executor:
     def run(self, steps, score):
         score()
 
-    def score(self, record, start, end, inputs, columns):
+    def scopes(self, record):
+        return ()
+
+    def score(self, rounds, columns):
+        for r in rounds:
+            try:
+                self._score(r.record, r.start, r.end)
+            except ValueError as exc:
+                r.error = exc
+
+    def _score(self, record, start, end):
         script = self.scripts[record.uid]
         if script.fail_at is not None and start <= script.fail_at < end:
             raise ValueError(f"missing or invalid score at {script.fail_at}")

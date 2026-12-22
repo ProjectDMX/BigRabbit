@@ -50,6 +50,7 @@ probes whose streams the transport protected keep reporting valid verdicts.
 from __future__ import annotations
 
 from bisect import bisect_right
+from itertools import groupby
 import queue
 import math
 import threading
@@ -85,6 +86,12 @@ def _program_reads(p, hook, layer):
     if hook in _HEAD_SOURCE:
         return inline is not None and (_HEAD_SOURCE[hook], layer) in inline
     return inline is None and p.matches(hook, layer)
+
+
+def reads_logit(p):
+    """An in-graph linear head whose unpooled logit is already the score."""
+    return (type(p) is LinearProbe and p.pooling == "last"
+            and isinstance(p._score, ScalarScore) and p._score.score_space == "logit")
 
 
 def _program_observation(p, s):
@@ -720,6 +727,17 @@ class _HeldSlice:
                 for lo, hi in pieces]
 
 
+class _HeldRows:
+    """One request's undecided rows of every hook in a step."""
+    __slots__ = ("hooks", "rid", "offset")
+
+    def __init__(self, hooks, rid, offset):
+        self.hooks, self.rid, self.offset = hooks, rid, offset
+
+    def materialize(self, pieces):
+        return [(self.hooks, (self.rid, self.offset + lo, lo, hi)) for lo, hi in pieces]
+
+
 class _CompletionBatch(list):
     """Bound completion assembly before admission to the ready queue.
 
@@ -788,9 +806,9 @@ class ProbeWorker:
         scoring_batching: bool = True,
         batch_accumulation: bool = True,
         speculative: bool = False,
-        stage_slice=None,
+        stage_rows=None,
     ):
-        self.stage_slice = stage_slice
+        self.stage_rows = stage_rows
         # miso.Monitor objects carry their own declarations.
         from .monitor import Monitor
         if any(isinstance(p, Monitor) for p in probes):
@@ -1155,6 +1173,11 @@ class ProbeWorker:
     def _route_released(self, items):
         """Route released held rows through the ordinary paths."""
         if not items:
+            return
+        if self.stage_rows is not None:
+            for _, step in groupby(items, key=lambda item: id(item[0])):
+                hooks, rows = zip(*step)
+                self.stage_rows(hooks[0], rows)
             return
         batches = [i for i in items if isinstance(i, HookBatch)]
         if batches:
@@ -2509,6 +2532,8 @@ class ProbeWorker:
                     if view is not None:
                         self._add_generation_loss(view, rid, hook, layer)
                         self.cpp_drop_keys += 1
+                    elif self.declared_monitors is not None and rid not in self._prompt_lengths:
+                        pass  # the request is over, and its ID may be used again
                     elif self._add_key_taint(rid, hook, layer):
                         self.cpp_drop_keys += 1
                     self.cpp_drop_reqs += 1
@@ -2670,6 +2695,9 @@ class ProbeWorker:
             self._flush_scoring()
 
     def _process_hook_batches(self, batches, tainted, taint_all, tkeys):
+        if self.stage_rows is not None:
+            self._stage_batches([HookBatch(*tup) for tup in batches])
+            return
         if self.speculative.active:
             # Trim committed verify rows, hold undecided drafts, apply windows.
             batches = self._gate_batches([HookBatch(*tup) for tup in batches])
@@ -2688,6 +2716,34 @@ class ProbeWorker:
         finally:
             self._scoring_defer -= 1
         self._flush_scoring()
+
+    def _stage_batches(self, batches):
+        """Hand committed rows to the serving engine, which scores them once a step ends.
+
+        A step's hooks share one layout, so the gate decides each request's rows once for all
+        of them. ``stage_rows(hooks, [(request ID, first row, start, end)])`` gets the handoff
+        tensors themselves. The transport's pool reuses a buffer only after its last view is
+        gone, so the engine and held drafts can keep views without a copy."""
+        steps = []
+        for b in batches:
+            layout = b.req_ids, b.segments.tolist(), b.capture_lease
+            if steps and steps[-1][1] == layout:
+                steps[-1][0].append(b)
+            else:
+                steps.append(([b], layout))
+        for hooks, (req_ids, segments, _) in steps:
+            ranges, prompts = self._segment_context(hooks[0])
+            ready = []
+            for rid, (row, start, end, _) in zip(req_ids, segments):
+                if end <= start:
+                    continue
+                rows = _HeldRows(hooks, rid, row - start)
+                pieces = self._admit_speculative(rid, None if ranges is None else ranges.get(rid),
+                                                 start, end, prompts.get(rid), lambda rows=rows: rows)
+                ready.extend((rid, row + lo - start, lo, hi) for lo, hi in pieces or ())
+            if ready:
+                self.stage_rows(hooks, ready)
+        self._release_speculative()
 
     def _flush_scoring(self, force=False):
         if self._scoring_buffer is not None:
@@ -2740,12 +2796,6 @@ class ProbeWorker:
     def _route_and_fire_batch(self, b: HookBatch, tainted: set,
                               taint_all: bool = False,
                               tainted_keys: Optional[dict] = None) -> None:
-        if self.stage_slice is not None:
-            # A serving engine can restore a cached prefix and trim a stop
-            # before returning the logical inputs on the consumer thread.
-            for s in _iter_batch_slices(b):
-                self.stage_slice(s)
-            return
         with self._captured_configuration(b):
             self._route_captured_batch(b, tainted, taint_all, tainted_keys)
 
@@ -3358,6 +3408,27 @@ class ProbeWorker:
         with self._captured_configuration(s):
             self._do_captured_slice(s)
 
+    def accepts_committed(self, probes, requests):
+        """For each (request ID, end), whether every probe would score its rows up to ``end`` as valid."""
+        if any(self._is_shed(p) for p in probes):
+            return [False] * len(requests)
+        with self._lock:
+            lossy = (self._drop_taint_all or self._tainted or self._tainted_keys or self._incomplete_monitors
+                     or self._generation_losses or self._pressure_gaps)
+        selection = self._scoring_selection()
+
+        def accepts(rid, end):
+            subset = None if selection is None else selection.subset_for(rid)
+            if subset is not None and not all(p.name in subset for p in probes):
+                return False
+            if not lossy:
+                return True
+            blanket, keys = self._taint_view(rid)
+            return not blanket and not any(
+                self._keys_hit(p, keys) or self._incomplete(rid, p.name, end) for p in probes)
+
+        return [accepts(rid, end) for rid, end in requests]
+
     def score_committed(self, probe, observation):
         """Score a committed input. In-graph logits can be delivered as one column."""
         return self._do_captured_slice(observation, (probe,))
@@ -3393,8 +3464,7 @@ class ProbeWorker:
                 continue
             # The in-process consumer already owns the exact interval. No per-row
             # event serialization is needed for the GPU's final, unpooled logits.
-            if (only and valid and type(probe) is LinearProbe and probe.pooling == "last"
-                    and isinstance(probe._score, ScalarScore) and probe._score.score_space == "logit"):
+            if only and valid and reads_logit(probe):
                 return s.tensor[:, probe._score.slot]
             for item in self._monitor_inputs(probe, s):
                 state = self._input_state(item.req_id, probe, item)
@@ -3584,9 +3654,9 @@ class ProbeWorker:
                     continue
                 score = self._callback_activity.call(probe, "finalize", req_id, state)
             except Exception as e:
-                if self.stage_slice is None:
+                if self.stage_rows is None:
                     print(f"[miso] probe {probe.name} finalize raised: {e}")
-                invalid(probe, str(e) if self.stage_slice is not None else "scoring_error")
+                invalid(probe, str(e) if self.stage_rows is not None else "scoring_error")
                 continue
             if score is not None:
                 if not math.isfinite(score):

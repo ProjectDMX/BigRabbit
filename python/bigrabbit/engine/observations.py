@@ -55,6 +55,11 @@ class Observations:
         self.attention_layers = backend.attention_layers
         self.full_prompt = backend.full_prompt
 
+    @property
+    def timing(self):
+        """What the commits cost this process so far, by phase. Zero except on the primary rank."""
+        return self.backend.timing
+
     def bind(self, ctx, layers, device, group):
         self.group = group
         if not self.tp.is_primary():
@@ -91,6 +96,10 @@ class Observations:
             images = [span for item in msg.mm_input.items for span in item.offsets] if msg.mm_input else []
             self.backend.start(msg.uid, msg.input_ids, msg.prompt_roles, msg.tool_spans,
                                msg.tools, msg.rejected_calls, images)
+
+    def drain(self):
+        if self.tp.is_primary():
+            self.backend.drain()
 
     def finish(self, uid, status, error=None):
         if self.tp.is_primary():

@@ -164,6 +164,8 @@ class Batch:
     num_token_non_padded: torch.Tensor | None = None
     query_starts_device: torch.Tensor | None = None
     query_lengths_device: torch.Tensor | None = None
+    # The starts and lengths above on the host, when the round has already read them.
+    query_rows: tuple[list[int], list[int]] | None = None
     query_indptr_device: torch.Tensor | None = None
     query_requests_device: torch.Tensor | None = None
     speculative_anchor_device: torch.Tensor | None = None
