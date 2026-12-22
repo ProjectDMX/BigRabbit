@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from bigrabbit.third_party.safeserve import PAGE_SIZE as PAGE
+from safeserve import PAGE_SIZE as PAGE
 
 
 @dataclass(frozen=True)

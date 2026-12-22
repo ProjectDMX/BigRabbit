@@ -52,6 +52,17 @@ def test_mismatch_fails_closed(reviewed):
     assert all(store.recent[c].edits is None for c in "ab")
 
 
+def test_drift_review_without_tool_redactions():
+    store = ToolDecisions()
+    risk = dict(ASK, evidence=[dict(policy="reasoning_drift", trigger="reasoning_drift", sources=[])])
+    decision, = finish(store, "r1", [("a", "lookup_label")], [("lookup_label", risk, [])])
+    assert decision["recommendation"] == "ask_user"
+    assert decision["evidence"] == risk["evidence"]
+    # A rejection must still deny the repeated call even when no tool result needs editing.
+    assert decision["replay"] and decision["redacted_tokens"] == 0
+    assert asyncio.run(store.reject("a"))["status"] == "pending"
+
+
 def test_unreviewed_turn_stays_unavailable():
     store = ToolDecisions()
     decision, = finish(store, "r1", [("a", "bash")], None)

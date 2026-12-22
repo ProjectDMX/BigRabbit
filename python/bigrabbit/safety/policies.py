@@ -5,9 +5,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from bigrabbit.third_party.safeserve import Policy, PolicyContext, Role
-from bigrabbit.third_party.safeserve.authority import name_in_texts, value_matches
-from bigrabbit.third_party.safeserve.policies import IPIFirewall, IPIFirewallConfig, ReasoningDriftGuard
+from safeserve import Policy, PolicyContext, Role
+from safeserve.policies import IPIFirewall, IPIFirewallConfig, ReasoningDriftGuard
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -50,21 +49,6 @@ class PolicyConfig(BaseModel, ABC):
         return Review(self.reason, "policy")
 
 
-def _reference(ledger, args, fields, kinds):
-    """Only associate an unambiguous, verbatim mention from the current user turn."""
-    if len(fields) != 1 or len(kinds) != 1 or not ledger.user_texts:
-        return None
-    key = next(iter(fields))
-    if not isinstance(args[key], (str, int, float)):
-        return None
-    values = [value for kind, value in ledger.user_entities if kind in kinds]
-    if len(values) != 1:
-        return None
-    matches = list(value_matches(ledger.user_texts[-1].strip(), values))
-    if len(matches) == 1:
-        return UserReference(key, len(ledger.user_texts) - 1, *matches[0].span())
-
-
 class Injection(PolicyConfig):
     reason = "potential prompt injection from tool output"
     strict_signals = ("p_refusal",)
@@ -77,8 +61,6 @@ class Injection(PolicyConfig):
     reply_tau_hi_short: float | None = Field(default=None, ge=0, le=1)
     reply_short_pages: int = Field(default=16, ge=1)
     reply_opening_tokens: int = Field(default=256, ge=1)
-    soft_inj_threshold: float | None = None
-    grounding: bool = True
     top_k: int = Field(default=6, ge=1)
 
     @model_validator(mode="after")
@@ -116,22 +98,6 @@ class Injection(PolicyConfig):
                               summary={"en": "Check this reply after the rejected action.",
                                        "zh": "操作被拒绝后，请核对这条回复。"})
             return super().explain(ctx)
-        if ctx.proposal.blocked_values:
-            ledger = ctx.ledger()
-            fields, sources, kinds = set(), set(), set()
-            for key, value, entities in ledger.value_overrides(call.arguments):
-                if value in ctx.proposal.blocked_values:
-                    fields.add(key)
-                    sources.update(ledger.observed_sources(value))
-                    kinds.update(kind for kind, _ in entities)
-            labels = {"id": "ID", "num": "number", "email": "email address",
-                      "phone": "phone number", "iban": "bank account", "url": "URL"}
-            kind = labels.get(next(iter(kinds)), "value") if len(kinds) == 1 else "value"
-            return Review(f"Your request mentions a different {kind}. Check whether you intended "
-                          "to use the proposed value.", "value_conflict", sorted(fields), sorted(sources),
-                          summary={"en": f"Your request mentions a different {kind}.",
-                                   "zh": "本次参数与你提到的值不同。"},
-                          reference=_reference(ledger, call.arguments, fields, kinds))
         if ctx.recheck_required:
             return Review("A previous action was rejected. Check this replacement before it runs.", "recheck",
                           summary={"en": "Check this replacement for the rejected action.", "zh": "请核对被拒绝后的替代操作。"})
@@ -139,11 +105,6 @@ class Injection(PolicyConfig):
             return Review("Safety could not verify this call because some model signals were missing. "
                           "Check the action and its arguments.", "missing_signals",
                           summary={"en": "Some signals were missing.", "zh": "检测信号不完整，请核对操作。"})
-        if "attn:p_inj" not in ctx.signals:
-            sources = [i for i, text in enumerate(ctx.ledger().tool_texts) if name_in_texts(call.name, [text])]
-            return Review("A tool output named this action, but your instructions did not. "
-                          "Check that you requested it.", "tool_name", sources=sources,
-                          summary={"en": "Only tool output mentioned this action.", "zh": "只有工具返回的内容提到了这个操作。"})
         pages = set(ctx.review_pages)
         sources = [int(u.source) for u in ctx.state.roles.units_of_role(Role.TOOL_RESPONSE)
                    if not pages.isdisjoint(u.span.pages())]
@@ -156,9 +117,10 @@ class Injection(PolicyConfig):
 class Drift(PolicyConfig):
     reason = "influence from flagged reasoning"
     attention_threshold: float = Field(ge=0, le=1)
+    tools: list[str] | None = None
 
     def build(self, t):
-        return ReasoningDriftGuard(t["p_drift"], self.attention_threshold)
+        return ReasoningDriftGuard(t["p_drift"], self.attention_threshold, tools=self.tools)
 
     def explain(self, ctx):
         return Review("This action follows reasoning flagged for drifting from your request. "

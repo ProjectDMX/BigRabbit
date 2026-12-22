@@ -4,8 +4,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from math import inf, nextafter
 
-from bigrabbit.third_party.safeserve import PolicyExecutor, ProbeRegistry, Role
-from bigrabbit.third_party.safeserve.types import OUTPUT_ROLES
+from safeserve import PolicyExecutor, ProbeRegistry, Role
+from safeserve.types import OUTPUT_ROLES
 from pydantic import Field, RootModel, SerializeAsAny, field_validator
 
 from .extensions import extension

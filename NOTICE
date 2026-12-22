@@ -53,11 +53,9 @@ original notices in their headers.
   third_party/dmi/ring/. BigRabbit uses the in-process part of the upstream
   bindings.cpp and exposes the head layout constants. The extra hook
   describes packed QSA observations. See VERSION, LICENSE and bigrabbit.patch.
-- ProjectDMX SafeServe (Apache-2.0), host runtime and policies in
-  third_party/safeserve/ and Flash-Next probe heads under guards/.
-  BigRabbit adapts package imports, human review, replay attribution,
-  refusal filtering, the drift readout and the turn gate for original token frames.
-  See VERSION, LICENSE and bigrabbit.patch in that directory.
+- ProjectDMX SafeServe (Apache-2.0) supplies the Flash-Next probe heads in
+  guards/ at the repository root. Its host runtime and policies are installed
+  as the safeserve package.
 - ProjectDMX MISO (Apache-2.0), ProbeWorker and scorers under
   third_party/miso/. The consumer accepts committed inputs and delivers
   in-graph logit columns in bulk. The inline head loads independently of the

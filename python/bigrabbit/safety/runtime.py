@@ -8,7 +8,7 @@ from queue import SimpleQueue
 from threading import Lock, Thread
 
 import torch
-from bigrabbit.third_party.safeserve import OutputGate
+from bigrabbit.safety.gate import FrameGate
 from bigrabbit.tokenizer.roles import InvalidSegment
 
 from .observations import Prefix, Rows
@@ -169,7 +169,7 @@ class Record:
         if monitor.config.policies.active:
             active = monitor.config.mode == "active"
             if active:
-                self.gate = OutputGate(mode="turn")
+                self.gate = FrameGate()
             self.prompt_roles = prompt_roles
             self.tracker = monitor.roles.tracker(tokens)
             self.images = monitor.roles.image_spans(tokens, images) if images else []
@@ -178,7 +178,7 @@ class Record:
         if self.gate is None:
             return (frame,)
         self.gate.push_frame(frame)
-        return self.gate.close(True).frames if finished else ()
+        return self.gate.close(True) if finished else ()
 
     def commit(self, step):
         previous = self.completion

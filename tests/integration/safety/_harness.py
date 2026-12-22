@@ -13,7 +13,6 @@ import torch
 
 from _served import CHATML, TOOLS, byte_tokenizer, encode
 from bigrabbit.safety import Policy, runtime
-from bigrabbit.third_party.safeserve import SignalProcessor
 
 PAGE = 16
 THRESHOLDS = {"p_inj": 0.5, "p_tool": 0.5, "p_reply": 0.5}
@@ -140,15 +139,3 @@ class Harness:
             self.step(uids)
         return ({u: e for u, e in self.errors.items() if u in uids},
                 {u: d for u, d in self.decisions.items() if u in uids})
-
-
-def attach_counts():
-    """Count ``_attach_row`` calls per session state."""
-    counts = Counter()
-    original = SignalProcessor._attach_row
-
-    def counted(self, state, pos, row):
-        counts[id(state)] += 1
-        return original(self, state, pos, row)
-
-    return counts, counted
