@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-聊天、Responses、Messages、补全和 `/generate` 路由以及离线 `LLM.generate` 共用同一套配置。运行时 wheel 包含原生 DMI 环形缓冲区和 MISO 探针工作线程，策略由随大白兔一同安装的 [`safeserve`](https://pypi.org/project/safeserve/) 软件包提供。无需外部服务、数据库或 vLLM。
+聊天、Responses、Messages、补全和 `/generate` 路由以及离线 `LLM.generate` 共用同一套配置。运行时 wheel 包含原生 DMI 环形缓冲区和 MISO 探针工作线程，策略由随大白兔一同安装的 [`safeserve`](https://github.com/ProjectDMX/SafeServe) 软件包提供。无需外部服务、数据库或 vLLM。
 
 以下检查点匹配时会自动开启主动审核。运行时 wheel 和源码仓库都包含对应方案。
 

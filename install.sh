@@ -237,7 +237,7 @@ CU_INDEX_ARGS=(
 )
 say "installing $WHEEL + accel (flashinfer prebuilt + sglang-kernel) + $KERNEL_CACHE_WHEEL ..."
 "$UV" pip install --python "$VENV" \
-  --refresh-package bigrabbit --refresh-package bigrabbit-kernel-cache \
+  --refresh-package bigrabbit --refresh-package bigrabbit-kernel-cache --refresh-package safeserve \
   "${CU_INDEX_ARGS[@]}" "${INSTALL_WHEELS[@]}"
 FI_VERSION="$("$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("flashinfer-python"))')" \
   || die "flashinfer-python is missing after installing ${WHEEL}[accel]."

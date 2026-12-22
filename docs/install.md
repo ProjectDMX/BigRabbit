@@ -29,8 +29,8 @@ addition to the weights. A full installation occupied about 15 GiB on Linux.
 The source tree and runtime wheel include the DMI ring transport and the code
 BigRabbit uses from MISO and DMI-BigRabbit-Integration. Installation and serving
 require no GitHub access to those repositories. Public dependencies, including
-SafeServe from PyPI, and model weights still need to be downloaded or supplied
-locally.
+[SafeServe](https://github.com/ProjectDMX/SafeServe) (`main`), and model weights
+still need to be downloaded or supplied locally.
 
 Monitoring reserves a 128 MiB GPU payload ring on the primary rank and
 256 MiB of pinned host staging memory before KV sizing. Checkpoints that match

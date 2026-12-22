@@ -17,7 +17,7 @@ that choice for the next `br start`. Use `br start --choose` to change it.
 The same configuration applies to the chat, Responses, Messages, completions
 and `/generate` routes and to offline `LLM.generate`. The runtime wheel
 includes the native DMI ring and MISO probe worker. The policies come from the
-[`safeserve`](https://pypi.org/project/safeserve/) package, installed with BigRabbit.
+[`safeserve`](https://github.com/ProjectDMX/SafeServe) package, installed with BigRabbit.
 No external service, database or vLLM is required.
 
 The runtime wheel and source checkout include these plans. Matching checkpoints

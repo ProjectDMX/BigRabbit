@@ -24,7 +24,7 @@
 
 安装过程会自动从 PyPI 安装 PyTorch 2.11（CUDA 13.0 构建版）、Transformers、Triton、FlashInfer 和 sglang-kernel。安装编译依赖 TVM FFI 时会一并安装 Ninja。
 
-源码和运行时 wheel 都包含 DMI 环形缓冲区传输组件，以及大白兔使用的 MISO 和 DMI-BigRabbit-Integration 代码。SafeServe 从 PyPI 安装。安装和运行无需访问这些 GitHub 仓库或取得相应权限。公共依赖和模型权重仍需下载或在本地备好。
+源码和运行时 wheel 都包含 DMI 环形缓冲区传输组件，以及大白兔使用的 MISO 和 DMI-BigRabbit-Integration 代码，安装和运行无需访问这些内嵌组件的 GitHub 仓库。[SafeServe](https://github.com/ProjectDMX/SafeServe)（`main` 分支）及其他公共依赖和模型权重仍需下载或在本地备好。
 
 启用监控后，系统会在确定 KV 缓存大小前，在主 GPU 上预留 128 MiB 的环形数据缓冲区，并在主机上预留 256 MiB 的锁页内存用于暂存数据。匹配[内置 Safety 方案](safety.md#开始使用)的检查点会自动开启主动审核。对于其他检查点，请使用 `--safety-config FILE` 指定方案，或使用 `--safety-config off` 显式关闭监控。
 
