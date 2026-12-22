@@ -9,7 +9,7 @@ shift
 
 # Release builds set these to the publishing repository and tag.
 DEFAULT_REPO="ProjectDMX/BigRabbit"
-BR_VERSION="0.0.1"
+BR_VERSION="0.0.2"
 
 BR_HOME="${BIGRABBIT_HOME:-$HOME/.bigrabbit}"
 PY_VERSION="${BIGRABBIT_PY_VERSION:-3.12}"
