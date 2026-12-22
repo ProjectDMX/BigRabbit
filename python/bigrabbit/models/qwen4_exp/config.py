@@ -128,6 +128,7 @@ def parse_config(hf_config: Any, expert_quant: str | None = None) -> ModelConfig
     """``expert_quant``: the routed-expert format when the caller knows it (a GGUF); otherwise
     the checkpoint's quantization config declares it."""
     text = getattr(hf_config, "text_config", hf_config)
+    model_type = getattr(hf_config, "model_type", "qwen4_exp")
     head_dim = getattr(text, "head_dim", None) or text.hidden_size // text.num_attention_heads
     num_kv_heads = getattr(text, "num_key_value_heads", text.num_attention_heads)
 
@@ -251,7 +252,8 @@ def parse_config(hf_config: Any, expert_quant: str | None = None) -> ModelConfig
         norm_topk_prob=bool(getattr(text, "norm_topk_prob", True)),
         moe_enabled=True,
         use_qk_norm=True,
-        model_type=getattr(hf_config, "model_type", "qwen4_exp"),
+        model_type=model_type,
+        preferred_kv_placement="overflow" if model_type == "qwen4_moe" else "tiered",
         architectures=getattr(hf_config, "architectures", ["Qwen4ExpForConditionalGeneration"]),
         max_tensor_parallel_size=2,
         attention_groups=groups,

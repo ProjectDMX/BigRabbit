@@ -3,9 +3,9 @@ from typing import ClassVar
 
 import numpy as np
 import pytest
+from safeserve import Policy, ProbeSignal, Role, Span, udf
 
 from bigrabbit.safety import Evidence, PolicyConfig, load_config
-from bigrabbit.third_party.safeserve import Policy, ProbeSignal, Role, Span, udf
 
 
 class SignalConfig(PolicyConfig):

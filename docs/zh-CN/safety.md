@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-聊天、Responses、Messages、补全和 `/generate` 路由以及离线 `LLM.generate` 共用同一套配置。运行时 wheel 包含原生 DMI 环形缓冲区、MISO 探针工作线程和 SafeServe 策略。无需外部服务、数据库或 vLLM。
+聊天、Responses、Messages、补全和 `/generate` 路由以及离线 `LLM.generate` 共用同一套配置。运行时 wheel 包含原生 DMI 环形缓冲区和 MISO 探针工作线程，策略由随大白兔一同安装的 [`safeserve`](https://pypi.org/project/safeserve/) 软件包提供。无需外部服务、数据库或 vLLM。
 
 以下检查点匹配时会自动开启主动审核。运行时 wheel 和源码仓库都包含对应方案。
 
@@ -38,7 +38,7 @@ JSON 顶层字段 `mode` 控制输出的发送方式。配置了策略的方案�
 
 | Safety 方案 | 输出方式 | 工具调用审核 |
 |---|---|---|
-| 配有策略，`"mode": "active"` 或省略 mode | SafeServe 暂存本轮输出，直到作出最终决策 | DSH 在执行前询问用户。用户明确拒绝后可[重放](#拒绝后的重放)一次 |
+| 配有策略，`"mode": "active"` 或省略 mode | 大白兔的 `FrameGate` 暂存本轮输出，等待 SafeServe 作出最终决策 | DSH 在执行前询问用户。用户明确拒绝后可[重放](#拒绝后的重放)一次 |
 | 配有策略，`"mode": "monitor"` | 每生成一个 token 就立即发送 | DSH 可以询问用户。拒绝后调用结束，不会重放 |
 | 仅配置探针 | 每生成一个 token 就立即发送 | 分数写入报告。智能体运行环境原有的权限规则继续生效 |
 | 显式设置为 `off` | 沿用原有生成行为 | 不监控 |
@@ -165,12 +165,12 @@ GLM-5.3-Flash 使用 `glm47` 工具解析器。对于匹配的 NVFP4 和 Unsloth
 
 - `ipi_firewall` 在输入页中检查由 16 个 token 组成的窗口。当窗口内的 `p_inj` 分数达到阈值时，策略会标记该页，并按页内工具响应 token 所占的比例加权。对于每个候选输出，报告会在注意力最高的输入页中，计算这些标记页所占的注意力比例。
   工具名和参数分别评估。每个参数至少有一半的 token 获得评分时，才计入该参数的 `p_tool` 均值。
-  默认开启 `grounding`，策略会对照用户和系统文本检查参数值。单个冲突值就可能触发审核。两种模式都使用相同的文本。只有 active 模式会根据触发审核的字段和冲突值，为被拒绝的调用准备修改方案。
+  探针评分完整且没有输入页被标记时，工具调用直接通过。存在标记页时，工具名或任一参数的注意力达到高阈值，或达到低阈值且参数的最高 `p_tool` 均值达到探针阈值，就会触发审核。只有 active 模式会根据触发审核的字段所关联的标记页准备重放方案。
   回复使用开头的窗口（默认 `reply_opening_tokens: 256`）。可选的 `p_harm` 探针可以与 `p_reply` 一起判断回复是否存在风险。
   默认注意力阈值为 `tau_lo` 和 `tau_hi`。参数和回复可以通过 `arg_tau_*` 和 `reply_tau_*` 分别覆盖默认值。
   对于 `p_tool`、`p_reply` 和 `p_drift`，Stop Early 要求分数严格高于阈值。用于这些位置的线性探针在分数等于阈值时就会触发。
   对于明确拒绝执行指令的回复，如果拒绝窗口的注意力指向触发告警的可疑页，可选的 `p_refusal` 探针可以抑制告警。这需要使用专门针对“拒绝执行注入指令”这一行为校准过的检测器。
-- `reasoning_drift` 标记 `p_drift` 偏高的推理页，并检查随后用于执行操作的工具。当 `attention_threshold: 0` 时，即使没有标记任何页，注意力权重总和为零也会达到阈值。两种策略都会按 token 顺序追踪经由生成文本传递的间接注意力。
+- `reasoning_drift` 标记 `p_drift` 偏高的推理页，默认检查后续所有工具调用。可将 `tools` 设为工具名称列表，仅检查名称完全匹配的工具。空列表会排除所有工具。当 `attention_threshold: 0` 时，即使没有标记任何页，注意力权重总和为零也会达到阈值。两种策略都会按 token 顺序追踪经由生成文本传递的间接注意力。
 
 每条已完成的报告都在 `policies` 下列出结果。每当一段推理、一条回复或一次工具调用结束，SafeServe 都会更新决策。推理偏移防护策略比较标记页上的直接注意力占比和传播得到的注意力占比，取较大值。即使经过标记页，传播过程也会按规则继续向上游页追踪。早期版本的适配器在遇到第一个标记页时就会停止追踪，因此决策结果可能有所不同。
 
@@ -180,11 +180,12 @@ Stop Early 使用 MISO 的 PyTorch 双头模型。分数接近校准阈值时，
 
 在 `policies` 下以可信且可导入的 `module:Class` 为键，对应的值用于配置 `bigrabbit.safety.PolicyConfig` 的子类。自定义策略可以与内置策略同时运行，其 JSONL 结果也使用同一个键标识。[外部策略示例](../../tests/integration/safety/sample_gate.py)给出了完整模块。
 
-- 将审核原因 `reason` 声明为类变量，将各个选项声明为 Pydantic 字段。实现 `build(thresholds)`，使其返回一个名称唯一的新 `bigrabbit.third_party.safeserve.Policy` 实例。大白兔会在验证方案时调用此方法，并且为每个请求调用一次。
+- 将审核原因 `reason` 声明为类变量，将各个选项声明为 Pydantic 字段。实现 `build(thresholds)`，使其返回一个名称唯一的新 `safeserve.Policy` 实例。大白兔会在验证方案时调用此方法，并且为每个请求调用一次。
 - 在策略的 `signals()` 中使用 SafeServe 的 `ProbeSignal` 声明信号，设置 `heads=[]`，并提供已配置的逐 token 探针名称。预填信号使用 `tool`、`prompt` 或 `all`。解码信号使用 `generated` 或 `all`。共享信号的声明必须一致。分组注意力和输出解析器的要求与内置策略相同。
 - 将 `Role.USER` 和 `Role.SYSTEM` 绑定到范围为 `prompt` 或 `all` 的探针。同一信号供任一输入角色（包括 `TOOL_RESPONSE`）和输出角色共用时，必须使用 `all` 覆盖这两个范围。结构化聊天提供渲染后的消息正文，不含聊天消息头。系统轮次中的系统指令和工具定义都属于 `SYSTEM`。即使模板将工具结果包装在用户消息中，工具结果仍保留自己的角色。使用 `ctx.signal(name, Span(0, ctx.prompt_len))` 读取提示词信号。有效对话中未出现的角色没有分数。
 - 原始文本补全、`/generate` 和离线 `LLM.generate` 都没有结构化消息边界。如果策略要求提供用户或系统角色，此类请求会在产生任何输出前以 `monitoring_failed` 结束，并生成错误报告。在原始文本中引用聊天标记不会为消息分配角色。其他策略和仅包含探针的方案仍可使用这些入口。
 - 使用 SafeServe 的 `@udf` 绑定处理函数，返回 `ctx.allow()`、`ctx.review(pages=...)` 或 `ctx.halt(reason)`。审核决策可以携带空的页面列表。大白兔只会在用户明确拒绝后才进行重放。
+- 让策略的 `attention_thresholds()` 以元组形式返回注意力阈值，例如 `(0.15,)`。使用 `page_share`、`action_mass`、`window_masses`、`windowed_action_mass` 或 `field_masses` 时，如果舍入误差可能改变与所声明阈值的比较结果，大白兔会用 SafeServe 的参考传播方式重新计算注意力。自行使用 `span_mass` 返回的原始向量比较时，不保证触发重算。
 - 生成期间，`ctx.candidate.text` 和 `token_ids` 覆盖候选输出的原始 token 区间。对于工具调用，`ctx.candidate.tool_call` 包含解析出的工具名、已转换为相应类型的 `arguments`、`name_span` 和以参数名为键的 `arg_spans`。首次调用和重放都按服务协议中的相同规则，根据参数定义转换类型。token 区间使用绝对位置，不含结束位置。
 - 在配置类中实现 `report(ctx)`，提供数值类型的 `mass` 和任意其他 JSON 字段。返回 `None` 可以省略不适用的候选输出。需要审核的结果始终保留。大白兔会设置 `start`、`end` 和 `flagged`，并在供智能体运行环境调用的 API 中使用该区间的决策。
 

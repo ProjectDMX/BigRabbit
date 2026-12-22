@@ -17,6 +17,7 @@ attention itself stay with each backend. The geometry comes from the run's pool 
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Callable
@@ -60,6 +61,7 @@ class QSASparseMetadata(BaseAttnMetadata):
     seq_lens:         torch.Tensor | None = None  # [bs] int32, device_len
     table_idx:        torch.Tensor | None = None  # [bs] int32, page-table row (scratch sink)
     block_table:      torch.Tensor | None = None  # [bs, W//page_size] int32, physical page ids
+    score_columns:    int | None = None  # upper bound on complete visible groups for eager prefill
     # Per-forward scatter plans, built once by the first grouped layer and reused by the rest.
     state_slots:      torch.Tensor | None = None  # [bs] int32, linear-state slot (open group)
     cmp_rows:         torch.Tensor | None = None  # [T] int32, compressed slab destination
@@ -254,14 +256,32 @@ def select(q: torch.Tensor, cmp_pages: torch.Tensor, md: QSASparseMetadata,
     ratio = ctx.kv_cache.index_ratio
     rows = q.shape[0]
     positions = md.positions
+    k = token_topk // ratio
     columns = md.block_table.shape[1] * (ctx.page_size // ratio)
+    # The exact selector breaks ties by column. Keep torch.topk's original width.
+    prefill = md.score_columns is not None and kernel is not None
+    if prefill:
+        columns = min(columns, max(k, md.score_columns))
+    width = topk_scratch_width(kernel, columns, k)
+    rows_per_chunk = max(1, LOGITS_WORKSPACE_BYTES // (columns * 4))
+    if prefill:
+        # Startup probes prompts without history. Fit both scores and split top-k
+        # candidates in that footprint or the existing decode buffers.
+        cold = min(LOGITS_WORKSPACE_BYTES // 4, rows * max(k, rows // ratio)) // (columns + width)
+        reuse = graph["logits"].numel() // columns if "logits" in graph else 0
+        if width:
+            reuse = min(reuse, graph["topk_scratch"].numel() // width) if "topk_scratch" in graph else 0
+        rows_per_chunk = min(rows_per_chunk, max(1, cold, reuse))
     indices = scratch(graph, "indices", rows, token_topk + ratio - 1, dtype=torch.int32)
-    rows_per_chunk = max(1, LOGITS_WORKSPACE_BYTES // max(columns * 4, 1))
+    capacity = min(rows, rows_per_chunk)
+    scores = scratch(graph, "logits", capacity, columns, dtype=torch.float32)
+    counts = scratch(graph, "visible", capacity, dtype=torch.int32)
+    selected = scratch(graph, "blocks", capacity, k, dtype=torch.int32)
+    workspace = scratch(graph, "topk_scratch", capacity, width, dtype=torch.int32) if width else None
     for start in range(0, rows, rows_per_chunk):
         end = min(start + rows_per_chunk, rows)
         chunk = slice(start, end)
-        logits = scratch(graph, "logits", end - start, columns, dtype=torch.float32)
-        visible = scratch(graph, "visible", end - start, dtype=torch.int32)
+        logits, visible, blocks = scores[:end - start], counts[:end - start], selected[:end - start]
         qsa_mqa_paged(
             q[chunk], cmp_pages, md.block_table, md.token_to_req[chunk],
             positions[chunk], md.seq_lens, ratio, logits, visible,
@@ -269,8 +289,7 @@ def select(q: torch.Tensor, cmp_pages: torch.Tensor, md: QSASparseMetadata,
             head_weights=None if head_weights is None else head_weights[chunk],
             cu_seqlens=md.cu_seqlens, row_offset=start,
         )
-        blocks = scratch(graph, "blocks", end - start, token_topk // ratio, dtype=torch.int32)
-        top_blocks(graph, kernel, logits, visible, blocks)
+        top_blocks(kernel, logits, visible, blocks, workspace)
         expand_qsa_block_indices(
             blocks, positions[chunk], md.seq_lens, md.token_to_req[chunk],
             ratio, token_topk, indices[chunk], shift=md.shift,
@@ -278,14 +297,11 @@ def select(q: torch.Tensor, cmp_pages: torch.Tensor, md: QSASparseMetadata,
     return indices
 
 
-def top_blocks(graph: dict[str, torch.Tensor], kernel: Callable | None, logits: torch.Tensor,
-               visible: torch.Tensor, blocks: torch.Tensor) -> None:
+def top_blocks(kernel: Callable | None, logits: torch.Tensor, visible: torch.Tensor,
+               blocks: torch.Tensor, workspace: torch.Tensor | None) -> None:
     """Top ``blocks.shape[1]`` complete blocks per row, row-relative, -1 padded."""
     block_topk = blocks.shape[1]
     if kernel is not None:
-        width = topk_scratch_width(kernel, logits.shape[1], block_topk)
-        workspace = (scratch(graph, "topk_scratch", logits.shape[0], width, dtype=torch.int32)
-                     if width else None)
         kernel(logits, visible, blocks, workspace)
         return
     # The score kernel only writes columns below visible_blocks; mask the rest so a stale
@@ -313,8 +329,8 @@ def scratch(graph: dict[str, torch.Tensor], name: str, rows: int, *shape: int,
     """A per-forward transient: the static decode buffer when it is wide enough (so a
     captured graph keeps one address), otherwise a fresh allocation."""
     buffer = graph.get(name)
-    if buffer is not None and rows <= buffer.shape[0] and buffer.shape[1:] == shape:
-        return buffer[:rows]
+    if buffer is not None and (size := rows * math.prod(shape)) <= buffer.numel():
+        return buffer.view(-1)[:size].view(rows, *shape)
     return torch.empty((rows, *shape), dtype=dtype, device=get_global_ctx().kv_cache.device)
 
 
@@ -404,6 +420,10 @@ class GroupedIndexBackend(BaseAttnBackend):
                     torch.arange(len(reqs), dtype=torch.int32, device=device),
                     md.cu_seqlens[1:] - md.cu_seqlens[:-1], output_size=sum(seqlens_q))
                 md.seq_lens = kv_len.to(device, non_blocking=True)
+                if not is_decode and capture_table is None:
+                    # Include cached history and every decode row riding this batch.
+                    visible = max(r.device_len for r in reqs) // self.ratio
+                    md.score_columns = 1 << (max(1, visible) - 1).bit_length()
             md.table_idx = table_idx.to(device, non_blocking=True)
             if capture_table is None:
                 md.block_table = block_table(md.table_idx.to(torch.int64))

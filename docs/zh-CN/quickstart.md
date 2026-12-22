@@ -36,7 +36,7 @@ br serve --model ./flash-next-nowag
 - **双卡部署**。添加 `--tp-size 2 --gpu 0,1`，把模型分配到两张 GPU 上。
 - **推测解码**。两个检查点默认都用原生多 token 预测（MTP）生成草稿。加上 `--speculative-method none` 可关闭。
 - **上下文长度**。默认保留检查点声明的上限。如果现有缓存连一个完整请求都放不下，启动时会提示可支持的长度。可用 `--max-seq-len-override <tokens>` 显式指定上限，也可增加缓存容量。`/v1/models` 返回实际配置的上限。
-- **长请求**。支持分层存储时，多个请求可以同时读取主机 KV，GPU 保留索引和可写页。使用 `--kv-placement overflow` 可将主机读取限制为单条独占运行的超长请求。`--kv-placement gpu` 要求所有活跃 KV 留在显存中。`--prefix-cache-host-gib 0` 会关闭整个主机缓存层。
+- **长请求**。主机 KV 可用时，Qwen4 默认使用 `overflow`，优先保留活跃 KV，单条超长请求独占运行时可读取主机历史。要并发处理多篇长文档，可指定 `--kv-placement tiered`，让多个请求同时读取主机 KV。这也是 Qwen3.8-Flash-Next 在主机 KV 可用时的默认策略。`--kv-placement gpu` 要求所有活跃 KV 留在显存中。`--prefix-cache-host-gib 0` 会关闭整个主机缓存层。
 
 数据类型、注意力与 MoE 后端、缓存大小、组批方式，以及工具调用和推理内容的解析方式，都会根据模型和 GPU 自动确定。可调参数见[命令行参考](cli.md)。
 

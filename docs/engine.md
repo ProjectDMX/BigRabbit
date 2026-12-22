@@ -54,7 +54,7 @@ With `overflow`, the pool restores reusable history to the GPU when it fits.
 The scheduler defers host readers while GPU-backed requests drain. A request
 that outgrows the device can then use the host tier alone.
 
-For tiered prefill, the QSA backend supplies [layer history](../python/bigrabbit/attention/qsa_prefetch.py)
+For either placement, the QSA backend supplies [layer history](../python/bigrabbit/attention/qsa_prefetch.py)
 to the wave executor. After the wave claims its new rows, it can borrow space for
 up to two layers of distinct host pages. With two buffers, a separate stream loads
 the next layer while the current one computes. One buffer serializes these loads.

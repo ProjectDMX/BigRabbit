@@ -426,7 +426,8 @@ def resolve_config(config: EngineConfig) -> list[dict]:
     override("kv_dtype", resolve_kv_dtype(getattr(config, "kv_dtype", "auto"), pool_family))
     placement = getattr(config, "kv_placement", "auto")
     if placement == "auto":
-        placement = ("tiered" if "tiered" in pool_family.kv_placements
+        preferred = getattr(model_config, "preferred_kv_placement", None)
+        placement = (preferred if preferred in pool_family.kv_placements
                      and config.prefix_cache_host_gib != 0
                      else "gpu")
         override("kv_placement", placement)

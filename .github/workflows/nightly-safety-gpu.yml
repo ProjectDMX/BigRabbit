@@ -1,0 +1,39 @@
+name: Nightly GPU safety
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7 5 * * *'
+
+permissions:
+  contents: read
+
+concurrency: nightly-safety-gpu
+
+jobs:
+  safety:
+    if: vars.ENABLE_SELF_HOSTED_GPU_CI == 'true' && github.ref_name == github.event.repository.default_branch
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 45
+    env:
+      MODEL: ${{ vars.SAFETY_MODEL }}
+      GPU: ${{ vars.SAFETY_GPU }}
+      SAFESERVE_FUZZ_SEEDS: '2000'
+      SAFESERVE_FUZZ_START: ${{ github.run_number }}0000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned SafeServe release
+        run: |
+          # Older Git builds share the release version but lack the policy API.
+          requirement=$(grep -o 'safeserve==[^"]*' pyproject.toml)
+          python3 -m pip install --force-reinstall --no-deps "$requirement"
+      - name: Build native extensions in the provisioned CUDA environment
+        run: CUDA_VISIBLE_DEVICES="" TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:?}" python3 setup.py build_ext --inplace
+      - name: Run CPU and live gates
+        run: scripts/run_continuous_tests.sh --gpu "$GPU" --model "$MODEL" --report-dir "$RUNNER_TEMP/safety-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: continuous-safety
+          path: ${{ runner.temp }}/safety-${{ github.run_id }}-${{ github.run_attempt }}/*/report.*

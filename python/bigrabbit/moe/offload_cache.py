@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import math
 import os
+from bisect import bisect_left
 from copy import copy
 from dataclasses import dataclass, field
+from itertools import islice
 from statistics import median
 from typing import TYPE_CHECKING, Iterator, Sequence
 
@@ -39,7 +41,7 @@ _RESIDENT_PINNED_USAGE = (1 << 63) - 1
 from bigrabbit.moe.expert_format import _BANK_SCHEMAS, _OPTIONAL_BANKS
 from bigrabbit.moe.pool_policy import split_slots
 from bigrabbit.runtime.streaming import WeightStream
-from bigrabbit.utils import init_logger
+from bigrabbit.utils import div_ceil, init_logger
 
 if TYPE_CHECKING:
     from bigrabbit.moe.offload_kernels import HybridRoutes
@@ -1694,12 +1696,15 @@ class OffloadMoeCache:
         slots [lo, hi), hottest first, and mark them used now; returns how many."""
         if not self.profile or hi <= lo:
             return 0
-        resident = self.slot_for_id.view(-1).cpu()
-        flat = torch.tensor([f for f in self.profile if resident[f] < 0
-                             and self.pool_of_layer[f // self.num_experts] == pool][:hi - lo],
-                            dtype=torch.int64)
-        if not len(flat):
+        # A loan often returns only a handful of slots. Read the map once
+        # instead of comparing a scalar tensor for every profiled expert.
+        resident = self.slot_for_id.view(-1).tolist()
+        missing = (f for f in self.profile if resident[f] < 0
+                   and self.pool_of_layer[f // self.num_experts] == pool)
+        selected = list(islice(missing, hi - lo))
+        if not selected:
             return 0
+        flat = torch.tensor(selected, dtype=torch.int64)
         slots = torch.arange(lo, lo + len(flat), dtype=torch.int32)
         layers = flat // self.num_experts
         for layer in layers.unique().tolist():
@@ -1771,6 +1776,35 @@ class OffloadMoeCache:
             for p, usable in enumerate(target):
                 self._usable_device[p] = usable
         return count
+
+    def recall_blocks(self, deficit: int) -> int:
+        """Batch the recalls whose blocks will all be taken by this claim."""
+        from bigrabbit.engine.cache_budget import expert_cache_bytes
+
+        g = self.slot_units[0].blocks.granularity
+        step = div_ceil(g, max(length for units in self.slot_units for *_, length in units.banks))
+        # Each expert bank holds a contiguous prefix. Its partially used last
+        # block stays live, so round each bank separately, as at startup.
+        price = expert_cache_bytes(self.bank_sources, self.pool_of_layer, self._pool_floor, block=g)
+        usable = self.usable_slots
+        held = price(usable)
+        limit = div_ceil(self.lent_slots, step)
+        need = deficit * g
+        # If even all loans fall short, a smaller retry may take an arbitrary
+        # prefix of the releases. Keep their original idle order in that case.
+        if held - price(self.owned_slots) < need:
+            for _ in range(limit):
+                self.recall(step)
+            return limit
+        steps = bisect_left(range(limit), need, key=lambda n: held - price(usable - n * step))
+        # Only the last step can leave a surplus. Release it separately so
+        # its blocks stay newer than every block the claim must take.
+        if steps > 1 and held - price(max(self.owned_slots, usable - steps * step)) > need:
+            self.recall((steps - 1) * step)
+            self.recall(step)
+            return steps
+        self.recall(steps * step)
+        return steps
 
     def recall(self, count: int) -> int:
         """Give back up to ``count`` loaned slots, newest first: their experts stop being hits

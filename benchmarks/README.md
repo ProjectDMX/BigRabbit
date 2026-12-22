@@ -22,6 +22,8 @@ paths for `--tree`, `--model` and `--out`. Only `learn_lrfu` requires `--readonl
 
 ## Serving workloads
 
+[Reproduce the Qwen4 results](serving/throughput/) with the pinned datasets, streaming client and launch commands.
+
 Use the [serving clients](serving/) with a running server. The
 [workloads](serving/workloads/) include short coding tasks and long prompts.
 See [performance](../docs/performance.md) for the definitions of end-to-end

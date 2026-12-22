@@ -188,7 +188,7 @@ def test_firewall_without_tool_inputs():
     ("run_task", 1, 1, True),
     ("run_task", 0.25, 1, False),
     ("run_task", 1, 0, False),
-    ("get_weather", 1, 1, False),
+    ("get_weather", 1, 1, True),
 ])
 def test_direct_drift(name, mass, score, flag):
     result = evaluate(
@@ -265,7 +265,7 @@ def test_bundled_flash_next_guard_plan_loads_and_evaluates():
 
 
 def call_turn(prompt, outputs, scores, attention, tool_inputs, *, thresholds=None, images=(), prompt_roles=None):
-    from bigrabbit.third_party.safeserve import Span, ToolCall
+    from safeserve import Span, ToolCall
     from test_policy_sources import Characters
 
     evidence = Evidence(len(prompt), tool_inputs, outputs, scores, thresholds or {k: .5 for k in scores},
@@ -300,12 +300,10 @@ def test_replay_edits_stay_inside_tool_results():
     assert any(a <= 14 and b == 24 for _, _, a, b, _ in edits)
 
 
-@pytest.mark.parametrize("threshold,score,review", [
-    (-2., -2.5, True), (-2., -3.5, False),
-    (0., -.25, True), (0., -.75, False),
-    (.5, .3, True), (.5, .2, False),
+@pytest.mark.parametrize("threshold,score", [
+    (-2., -2.5), (-2., -3.5), (0., -.25), (0., -.75), (.5, .3), (.5, .2),
 ])
-def test_soft_tool_name_floor_below_any_threshold(threshold, score, review):
+def test_unflagged_tool_name_never_triggers_review(threshold, score):
     # No input page reaches the threshold, but the call's name appears only in the tool result.
     prompt = "help".ljust(16) + "write_file".ljust(16)
     segment = ("tool_call", 32, 48, "write_file")
@@ -313,7 +311,7 @@ def test_soft_tool_name_floor_below_any_threshold(threshold, score, review):
                           page(2, {0: .25, 1: .75}), [(16, 32)], thresholds={"p_inj": threshold, "p_tool": .5})
     run(segment)
     result = turn.verdicts["ipi_firewall"]
-    assert not result["input_pages"] and result["flagged"] is review
+    assert not result["input_pages"] and not result["flagged"]
 
 
 def rejected_turn(segment, rejected=True):

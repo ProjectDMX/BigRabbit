@@ -13,9 +13,12 @@
 // request-id list.  The consumer reconstructs the per-request views on its own
 // thread, or consumes the batch as a whole.
 //
-// Lifetime: the tensor aliases a pooled pageable buffer (buffer_pool.h).
-// Consumers must not retain a view of it past their handling of the item;
-// anything kept must be cloned.  clone_slices does not apply on this path.
+// Lifetime: the tensor aliases a pooled pageable buffer (buffer_pool.h), which
+// returns to the pool only after the last view of it is dropped.  A consumer
+// may therefore keep views while it finishes a step.  Each view keeps the
+// step's whole block, and the byte cap below stops counting it once the item
+// is dequeued, so rows kept for longer (a turn, a cache) must be cloned.
+// clone_slices does not apply on this path.
 //
 // Backpressure: capped by RETAINED BYTES (item counts are meaningless when one
 // item can be tens of MB).  On overflow whole batches are shed, counted and

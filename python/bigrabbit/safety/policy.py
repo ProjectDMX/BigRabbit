@@ -1,11 +1,12 @@
 """Bind configured policies to SafeServe and deliver decisions by output span."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from math import inf, nextafter
 
-from bigrabbit.third_party.safeserve import PolicyExecutor, ProbeRegistry, Role
-from bigrabbit.third_party.safeserve.types import OUTPUT_ROLES
+from safeserve import PolicyExecutor, ProbeRegistry, Role
+from safeserve.types import OUTPUT_ROLES
 from pydantic import Field, RootModel, SerializeAsAny, field_validator
 
 from .extensions import extension
@@ -38,7 +39,7 @@ class Evidence:
     outputs: list[tuple[str, int, int, str]]
     scores: dict[str, list[tuple[int, float]]]
     thresholds: dict[str, float]
-    attention: list[tuple[int, dict[int, float]]]
+    attention: list[tuple[int, Mapping[int, float]]]
     tool_fields: dict[int, list[tuple[int, int]]] = field(default_factory=dict)
     images: list[tuple[int, int]] = field(default_factory=list)
     prompt_roles: list[tuple[int, int, str]] | None = None

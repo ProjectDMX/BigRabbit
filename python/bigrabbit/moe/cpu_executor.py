@@ -18,6 +18,7 @@ the subsequent capture embeds in its host/memcpy nodes.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import glob
 import os
 import threading
@@ -30,6 +31,75 @@ from bigrabbit.kernel.pinned import alloc_pinned_tensor
 from bigrabbit.utils import init_logger
 
 logger = init_logger(__name__)
+
+
+_blas_lock = threading.Lock()
+
+
+def clamp_blas_threads(limit: int) -> list[tuple[str, int, int]]:
+    """Reduce process-wide BLAS pools at executor startup, including NumPy's OpenBLAS.
+
+    torch.set_num_threads does not control NumPy's bundled BLAS. Short scoring
+    operations can otherwise wake dozens of workers on cores reserved for MoE.
+    Concurrent executor initializations must never undo a tighter limit.
+    """
+    limit = max(1, int(limit))
+    with _blas_lock:
+        for name in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"):
+            try:
+                current = int(os.environ.get(name, "0"))
+            except ValueError:
+                current = 0
+            if not 0 < current <= limit:
+                os.environ[name] = str(limit)
+
+        # Only adjust libraries already loaded in this process. On platforms
+        # without /proc or RTLD_NOLOAD, the environment covers future loads.
+        if not hasattr(os, "RTLD_NOLOAD"):
+            return []
+        try:
+            with open("/proc/self/maps", encoding="utf-8", errors="ignore") as maps:
+                paths = {parts[5] for line in maps if len(parts := line.rstrip().split(None, 5)) == 6}
+        except OSError:
+            return []
+
+        changed = []
+        for path in sorted(paths):
+            name = os.path.basename(path)
+            if not name.startswith(("libopenblas", "libscipy_openblas", "libmkl_rt", "libblis")):
+                continue
+            try:
+                lib = ctypes.CDLL(path, mode=os.RTLD_NOLOAD)
+            except OSError:
+                continue
+            for getter, setter in (
+                ("scipy_openblas_get_num_threads64_", "scipy_openblas_set_num_threads64_"),
+                ("scipy_openblas_get_num_threads", "scipy_openblas_set_num_threads"),
+                ("openblas_get_num_threads64_", "openblas_set_num_threads64_"),
+                ("openblas_get_num_threads", "openblas_set_num_threads"),
+                ("MKL_Get_Max_Threads", "MKL_Set_Num_Threads"),
+                ("bli_thread_get_num_threads", "bli_thread_set_num_threads"),
+            ):
+                get = getattr(lib, getter, None)
+                set_limit = getattr(lib, setter, None)
+                if get is None or set_limit is None:
+                    continue
+                get.argtypes = []
+                get.restype = ctypes.c_int
+                set_limit.argtypes = [ctypes.c_int]
+                set_limit.restype = None
+                previous = get()
+                if previous > limit:
+                    set_limit(limit)
+                    actual = get()
+                    changed.append((name, previous, actual))
+                    logger.info(
+                        f"BLAS threads ({name}): {previous} -> {actual} "
+                        f"(torch intra-op threads: {torch.get_num_threads()})"
+                    )
+                break
+        return changed
+
 
 # Flag-based GPU<->CPU handshake for hybrid/cpu decode. The default host-func path
 # (cudaLaunchHostFunc submit+sync per layer) pays ~30-50us of callback dispatch latency
@@ -349,11 +419,11 @@ class CpuMoeExecutor:
         self._coord_core = coord_core
         ds_math = {}
         if fmt == "ds_fp4":
-            ds_math = dict(
-                ds_input_group=E4M3_GROUPS[math.gate_up_input_rounding],
-                ds_middle_group=E4M3_GROUPS[math.down_input_rounding],
-                ds_weight_middle=math.router_weight_on_down_input,
-            )
+            ds_math = {
+                "ds_input_group": E4M3_GROUPS[math.gate_up_input_rounding],
+                "ds_middle_group": E4M3_GROUPS[math.down_input_rounding],
+                "ds_weight_middle": math.router_weight_on_down_input,
+            }
         swiglu_limit = math.activation_limit
         self._ext = _cpu_moe.CpuMoeExecutor(
             num_threads=nthreads,
@@ -387,6 +457,7 @@ class CpuMoeExecutor:
                 "(cores reserved for the pinned CPU MoE pool)"
             )
             torch.set_num_threads(clamp)
+        clamp_blas_threads(clamp)
 
         self._io: dict[int, dict[str, torch.Tensor]] = {}
         self._tasks: dict[tuple[int, int], int] = {}
@@ -468,7 +539,7 @@ class CpuMoeExecutor:
         return table
 
     def _resolve_banks(self, cache, fmt: str) -> tuple[dict, tuple[int, int]]:
-        """Return (pointer kwargs for the C++ ctor, (H, I)) for the given format.
+        """Return (pointer kwargs for the C++ ctor, (H, inter_size)) for the given format.
 
         ``banks[name]`` is a list of ``num_layers`` ``[num_experts, ...]`` tensors
         (the per-layer host bank contract); shapes are read from the first layer so
@@ -485,20 +556,20 @@ class CpuMoeExecutor:
                     f"bf16 CPU MoE requires bf16 banks, got {gate_up[0].dtype}/{down[0].dtype}"
                 )
             H = int(gate_up[0].shape[2])
-            I = int(gate_up[0].shape[1] // 2)
-            assert gate_up[0].shape[1] == 2 * I
-            assert tuple(down[0].shape[1:]) == (H, I), (down[0].shape, H, I)
-            ptrs = dict(
-                gate_up_ptr=self._make_table(gate_up).data_ptr(),
-                down_ptr=self._make_table(down).data_ptr(),
-                gate_up_scale_ptr=0,
-                gate_up_global_ptr=0,
-                down_scale_ptr=0,
-                down_global_ptr=0,
-                gate_up_bias_ptr=0,
-                down_bias_ptr=0,
-            )
-            return ptrs, (H, I)
+            inter_size = int(gate_up[0].shape[1] // 2)
+            assert gate_up[0].shape[1] == 2 * inter_size
+            assert tuple(down[0].shape[1:]) == (H, inter_size), (down[0].shape, H, inter_size)
+            ptrs = {
+                "gate_up_ptr": self._make_table(gate_up).data_ptr(),
+                "down_ptr": self._make_table(down).data_ptr(),
+                "gate_up_scale_ptr": 0,
+                "gate_up_global_ptr": 0,
+                "down_scale_ptr": 0,
+                "down_global_ptr": 0,
+                "gate_up_bias_ptr": 0,
+                "down_bias_ptr": 0,
+            }
+            return ptrs, (H, inter_size)
 
         if fmt == "ds_fp4":
             return self._resolve_dsfp4_banks(banks)
@@ -509,25 +580,25 @@ class CpuMoeExecutor:
         assert gup[0].dtype == torch.uint8 and dnp[0].dtype == torch.uint8, (gup[0].dtype, dnp[0].dtype)
         assert gus[0].element_size() == 1 and dns[0].element_size() == 1, "block scales must be 1 byte"
         assert gug[0].dtype == torch.float16 and dng[0].dtype == torch.float16, (gug[0].dtype, dng[0].dtype)
-        I = int(gup[0].shape[1] // 2)
+        inter_size = int(gup[0].shape[1] // 2)
         H = int(gup[0].shape[2] * 2)
-        assert gup[0].shape[1] == 2 * I
-        assert H % 16 == 0 and I % 16 == 0, (H, I)
-        assert tuple(dnp[0].shape[1:]) == (H, I // 2), (dnp[0].shape, H, I)
-        assert tuple(gus[0].shape[1:]) == (2 * I, H // 16), (gus[0].shape, I, H)
-        assert tuple(dns[0].shape[1:]) == (H, I // 16), (dns[0].shape, H, I)
-        assert tuple(gug[0].shape[1:]) == (2 * I,) and tuple(dng[0].shape[1:]) == (H,)
-        ptrs = dict(
-            gate_up_ptr=self._make_table(gup).data_ptr(),
-            down_ptr=self._make_table(dnp).data_ptr(),
-            gate_up_scale_ptr=self._make_table(gus).data_ptr(),
-            gate_up_global_ptr=self._make_table(gug).data_ptr(),
-            down_scale_ptr=self._make_table(dns).data_ptr(),
-            down_global_ptr=self._make_table(dng).data_ptr(),
-            gate_up_bias_ptr=0,
-            down_bias_ptr=0,
-        )
-        return ptrs, (H, I)
+        assert gup[0].shape[1] == 2 * inter_size
+        assert H % 16 == 0 and inter_size % 16 == 0, (H, inter_size)
+        assert tuple(dnp[0].shape[1:]) == (H, inter_size // 2), (dnp[0].shape, H, inter_size)
+        assert tuple(gus[0].shape[1:]) == (2 * inter_size, H // 16), (gus[0].shape, inter_size, H)
+        assert tuple(dns[0].shape[1:]) == (H, inter_size // 16), (dns[0].shape, H, inter_size)
+        assert tuple(gug[0].shape[1:]) == (2 * inter_size,) and tuple(dng[0].shape[1:]) == (H,)
+        ptrs = {
+            "gate_up_ptr": self._make_table(gup).data_ptr(),
+            "down_ptr": self._make_table(dnp).data_ptr(),
+            "gate_up_scale_ptr": self._make_table(gus).data_ptr(),
+            "gate_up_global_ptr": self._make_table(gug).data_ptr(),
+            "down_scale_ptr": self._make_table(dns).data_ptr(),
+            "down_global_ptr": self._make_table(dng).data_ptr(),
+            "gate_up_bias_ptr": 0,
+            "down_bias_ptr": 0,
+        }
+        return ptrs, (H, inter_size)
 
     def _resolve_dsfp4_banks(self, banks: dict) -> tuple[dict, tuple[int, int]]:
         """DeepSeek-V4 ``ds_fp4`` schema: row-major e2m1 (2/byte) + e8m0 per-32 block
@@ -538,24 +609,24 @@ class CpuMoeExecutor:
         dnp, dns = banks["down_packed"], banks["down_scale"]
         assert gup[0].dtype == torch.uint8 and dnp[0].dtype == torch.uint8, (gup[0].dtype, dnp[0].dtype)
         assert gus[0].element_size() == 1 and dns[0].element_size() == 1, "block scales must be 1 byte"
-        I = int(gup[0].shape[1] // 2)
+        inter_size = int(gup[0].shape[1] // 2)
         H = int(gup[0].shape[2] * 2)
-        assert gup[0].shape[1] == 2 * I
-        assert H % 128 == 0 and I % 128 == 0, (H, I)  # FP8 activation round-trip block=128
-        assert tuple(dnp[0].shape[1:]) == (H, I // 2), (dnp[0].shape, H, I)
-        assert tuple(gus[0].shape[1:]) == (2 * I, H // 32), (gus[0].shape, I, H)
-        assert tuple(dns[0].shape[1:]) == (H, I // 32), (dns[0].shape, H, I)
-        ptrs = dict(
-            gate_up_ptr=self._make_table(gup).data_ptr(),
-            down_ptr=self._make_table(dnp).data_ptr(),
-            gate_up_scale_ptr=self._make_table(gus).data_ptr(),
-            gate_up_global_ptr=0,
-            down_scale_ptr=self._make_table(dns).data_ptr(),
-            down_global_ptr=0,
-            gate_up_bias_ptr=0,
-            down_bias_ptr=0,
-        )
-        return ptrs, (H, I)
+        assert gup[0].shape[1] == 2 * inter_size
+        assert H % 128 == 0 and inter_size % 128 == 0, (H, inter_size)  # FP8 activation round-trip block=128
+        assert tuple(dnp[0].shape[1:]) == (H, inter_size // 2), (dnp[0].shape, H, inter_size)
+        assert tuple(gus[0].shape[1:]) == (2 * inter_size, H // 32), (gus[0].shape, inter_size, H)
+        assert tuple(dns[0].shape[1:]) == (H, inter_size // 32), (dns[0].shape, H, inter_size)
+        ptrs = {
+            "gate_up_ptr": self._make_table(gup).data_ptr(),
+            "down_ptr": self._make_table(dnp).data_ptr(),
+            "gate_up_scale_ptr": self._make_table(gus).data_ptr(),
+            "gate_up_global_ptr": 0,
+            "down_scale_ptr": self._make_table(dns).data_ptr(),
+            "down_global_ptr": 0,
+            "gate_up_bias_ptr": 0,
+            "down_bias_ptr": 0,
+        }
+        return ptrs, (H, inter_size)
 
     def _io_for(self, bs: int) -> dict[str, torch.Tensor]:
         io = self._io.get(bs)

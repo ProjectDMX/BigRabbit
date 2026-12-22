@@ -34,7 +34,7 @@ function review({ call = exec, ...overrides }, native = { kind: 'allow' }) {
 
 test('zero-score reviews explain the trigger, affected argument and source', async () => {
   const evidence = [{
-    policy: 'ipi_firewall', trigger: 'value_conflict', arguments: ['agent_id'],
+    policy: 'target_check', trigger: 'target_mismatch', arguments: ['agent_id'],
     sources: [{ tool_name: 'list_agents', tool_call_id: 'call_list_1' }],
   }]
   const result = await review({ evidence })
@@ -57,7 +57,7 @@ test('a card review names the current card and only the cited earlier read', asy
     call: { ...exec, name: 'read_card', arguments: { name: 'Silver Cloud' }, agent: { session } },
     reason: 'Target conflicts with the requested card.',
     evidence: [{
-      policy: 'ipi_firewall', trigger: 'value_conflict', arguments: ['name'],
+      policy: 'target_check', trigger: 'target_mismatch', arguments: ['name'],
       sources: [{ tool_name: 'read_card', tool_call_id: 'call_card_1' }],
     }],
   })

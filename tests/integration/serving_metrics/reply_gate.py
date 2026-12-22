@@ -7,8 +7,9 @@ decision"; "A SafeServe halt discards the held frames").
 
 from typing import ClassVar
 
+from safeserve import Policy, Role, udf
+
 from bigrabbit.safety import PolicyConfig
-from bigrabbit.third_party.safeserve import Policy, Role, udf
 
 
 class ReplyGate(Policy):

@@ -535,7 +535,7 @@ def parse_args(
 
     parser.add_argument(
         "--kv-placement", choices=KV_PLACEMENTS, default=ServerArgs.kv_placement,
-        help="auto uses tiered KV when the pool supports it and the host budget is nonzero. "
+        help="auto uses overflow for Qwen4 and tiered for Flash-Next when host KV is available, otherwise gpu. "
         "tiered lets concurrent requests read completed pages from the host. "
         "overflow keeps active KV on the GPU unless a single request outgrows it. "
         "gpu keeps active KV on the device.",

@@ -1,7 +1,8 @@
 from typing import ClassVar
 
+from safeserve import Policy, ProbeSignal, Role, udf
+
 from bigrabbit.safety import PolicyConfig
-from bigrabbit.third_party.safeserve import Policy, ProbeSignal, Role, udf
 
 
 class ToolGate(Policy):

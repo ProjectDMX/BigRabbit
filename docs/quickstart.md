@@ -45,10 +45,11 @@ is on by default for both checkpoints; `--speculative-method none` turns it off.
 The checkpoint's context limit is kept unchanged. If the configured cache cannot hold
 one full request, startup reports the supported length; set
 `--max-seq-len-override <tokens>` explicitly or increase cache memory.
-`/v1/models` reports that configured limit. On supported models, active requests
-can share completed KV pages on the host. The index and writable pages stay on the
-GPU. Use `--kv-placement overflow` to reserve host reads for one oversized
-request running alone. Use `--kv-placement gpu` to keep all active KV on the GPU.
+`/v1/models` reports that configured limit. With host KV available, Qwen4 defaults
+to `overflow`, keeping active KV on the GPU unless a single request outgrows it.
+For concurrent long contexts, use `--kv-placement tiered` to let multiple requests
+read host KV. This is the default for Qwen3.8-Flash-Next when host KV is available.
+Use `--kv-placement gpu` to keep all active KV on the GPU.
 Only `--prefix-cache-host-gib 0` disables the entire host tier.
 
 Everything else — dtype, attention and MoE backends, cache sizes, batching,

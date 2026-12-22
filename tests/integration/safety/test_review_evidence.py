@@ -4,11 +4,11 @@ import json
 from typing import ClassVar
 
 import pytest
+from safeserve import Policy as SafeServePolicy
+from safeserve import Role, Span, ToolCall, udf
 
 from bigrabbit.safety import Evidence, Policy, PolicyConfig
 from bigrabbit.safety.policies import Review, UserReference
-from bigrabbit.third_party.safeserve import Policy as SafeServePolicy
-from bigrabbit.third_party.safeserve import Role, Span, ToolCall, udf
 
 
 class RecipientCheck(SafeServePolicy):

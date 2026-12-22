@@ -153,7 +153,7 @@ br serve --model ... --tp-size 2 --gpu 0,1    # entry i is TP rank i
 | `--runtime-cache-gib` | auto | 自动管理卸载专家的缓存时，限制每个工作进程的 GPU 共享缓存总量，包括专家、KV、页表、token 表、循环状态及记录，以及草稿模型的历史。省略时，预留执行空间后剩余的可用显存都用于缓存。若已显式指定专家缓存大小，此参数只限制专家缓存以外的请求状态空间。 |
 | `--page-size` | 1 | KV 页大小。Flash-Next 的注意力模块会将其设为 64。 |
 | `--kv-dtype` | auto | KV 编码。模型的 KV 池支持存储 INT8 时（Qwen4-35B-A3B 和 Qwen3.8-Flash-Next），`auto` 选择 `int8`，否则使用原生格式（GLM-5.3 使用 BF16）。也可指定 `bf16` 或 `int8`，后者为每个 token 的每个 KV 头使用一个 BF16 缩放因子。 |
-| `--kv-placement` | auto | KV 池支持分层存储且主机预算大于零时，`auto` 选 `tiered`，否则选 `gpu`。`tiered` 允许并发读取主机 KV。`overflow` 仅在单条请求独自运行仍放不下时允许读取主机 KV。两者都需要池支持和主机预算。`gpu` 将活跃 KV 保留在显存中。 |
+| `--kv-placement` | auto | 主机 KV 可用时，`auto` 为 Qwen4 选择 `overflow`，为 Qwen3.8-Flash-Next 选择 `tiered`。其他情况选择 `gpu`。显式指定 `overflow` 或 `tiered` 需要 KV 池支持且主机预算大于零。 |
 | `--attention-backend`、`--attn` | auto | 建议保留 `auto`。Flash-Next 使用 `qsa_sparse`。 |
 | `--cache-type` | radix | `radix` 复用提示词的公共前缀（包括线性注意力状态）。`naive` 禁用复用。 |
 | `--prefix-cache-host-gib` | auto，取权重、专家和主机端表加载后可用主机内存的 10%，最多 32 GiB（取各 TP 进程中的最小值） | 每个工作进程可用的主机锁页内存，由缓存前缀、暂停的请求和分层 KV 共用。设为 0 可禁用主机缓存层。 |
@@ -168,13 +168,15 @@ br serve --model ... --tp-size 2 --gpu 0,1    # entry i is TP rank i
 无论上下文长度来自检查点还是 `--max-seq-len-override`，自动分配内存时都不会缩短上下文。
 配置的预算必须容纳一个完整请求，包括暂停时所需的草稿模型历史和窗口。容量不足时会报告支持的长度。
 
-`tiered` 允许单路跨请求复用 GPU 页。第二条请求加入或显存吃紧时，可释放已有主机备份的完整页。
+`overflow` 优先将活跃 KV 留在显存中。命中前缀后，所需的历史页会恢复到 GPU。
+多请求争用显存时可能排队或暂停。单条超长请求独自运行仍放不下时，可以读取主机历史。
+
+多篇长文档同时占用显存时，可以用 `--kv-placement tiered` 让多个请求并发读取主机 KV。
+单路可跨请求复用 GPU 页。第二条请求加入或显存吃紧时，可释放已有主机备份的完整页。
 索引、可写尾页和循环状态留在 GPU 上。并发降低后，已释放的页继续从主机读取。
 经 PCIe 读取可能降低后续解码速度，尤其是多条请求共用同一篇文档时。
 
-需要优先保留活跃 KV 时，使用 `--kv-placement overflow`。普通请求命中前缀后将历史恢复到 GPU，
-多请求争用显存时排队或暂停。单条超长请求独自运行仍放不下时，可以读取主机历史。
-使用 `--kv-placement gpu` 则要求活跃上下文能放进显存。两种设置都保留已开启的主机前缀缓存。
+使用 `--kv-placement gpu` 则要求活跃上下文能放进显存。三种设置都保留已开启的主机前缀缓存。
 
 `/v1/stats` 报告 `kv_placement` 的请求值和生效值。支持分层存储时，`prefix_cache.runtime.kv_host_reader` 表示是否有活跃请求的历史保存在主机。
 查看同一工作进程 `kv_host_read_bytes` 的增量可以了解实际读取的 KV 逻辑字节数。仅凭前缀命中量无法判断 KV 数据的位置。

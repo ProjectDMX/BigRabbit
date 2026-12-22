@@ -2,7 +2,18 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   lint:
@@ -23,6 +34,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
+          enable-cache: true
       # Hosted runners have no GPU and no CUDA toolkit: install the CPU torch build and the
       # runtime dependencies, but not the package, so the native extensions are not
       # compiled. The GPU-free subset below does not import them.
@@ -31,7 +43,7 @@ jobs:
           uv venv
           uv pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.11,<2.12"
           python3 -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > deps.txt
-          uv pip install -r deps.txt pytest
+          uv pip install -r deps.txt pytest threadpoolctl
       # The two deselected tests resolve the FlashInfer attention backend, which cannot be
       # imported without a CUDA build of torch.
       - name: GPU-free tests
@@ -40,5 +52,10 @@ jobs:
           --deselect tests/e2e
           --deselect tests/engine/test_cache_budget.py::test_adjust_config_defaults_moe_cache_auto_for_auto_resolved_offload_backend
           --deselect tests/moe/test_offload.py::test_adjust_config_converts_moe_cache_rate_to_cache_size
+      - name: Verify SafeServe package and tool decisions
+        run: .venv/bin/python -m pytest -q tests/third_party/test_safeserve_package.py tests/server/test_tool_decisions.py
       - name: Safety integration tests
+        env:
+          SAFESERVE_FUZZ_SEEDS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '2000' || '200' }}
+          SAFESERVE_FUZZ_START: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}0000', github.run_number) || '0' }}
         run: .venv/bin/python -m pytest tests/integration/safety -q -m "not slow and not needs_weights"
