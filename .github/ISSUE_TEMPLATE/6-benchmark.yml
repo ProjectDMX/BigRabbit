@@ -1,0 +1,23 @@
+name: Benchmark results
+description: Share measurements that others can reproduce.
+title: "[Benchmark] "
+labels: [benchmark, needs-triage]
+body:
+  - type: textarea
+    attributes:
+      label: Setup
+      description: Include the BigRabbit version, hardware, model, quantization, launch command and Safety mode. Remove credentials and private URLs.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Workload
+      description: Give the dataset or synthetic example, client count, input and output lengths, warm-up, timed window and cache reuse.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Results
+      description: Include units, errors and measurement source. Distinguish client throughput from engine decode speed. Mention any differences between comparison runs.
+    validations:
+      required: true
