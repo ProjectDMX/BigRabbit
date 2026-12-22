@@ -173,6 +173,18 @@ class _Signals(SignalProcessor):
                 return mass
         return super().span_mass(state, span, propagated=propagated)
 
+    def action_mass(self, state, span, flagged, top_k=6, pages=None):
+        if self._use_sparse(state, span):
+            universe = list(pages) if pages is not None else self.input_pages(state)
+            ok, action = state._sparse.action_mass(
+                state, state._evidence.attention, span, flagged, top_k, universe
+            )
+            if ok:
+                return action
+            # A tie at the top-k cutoff needs the eager summation order.
+            state.flush_attention()
+        return super().action_mass(state, span, flagged, top_k=top_k, pages=pages)
+
     def window_masses(self, state, span, flagged, top_k=6, window=16, stride=4):
         if self._use_sparse(state, span):
             ok, out = state._sparse.window_masses(

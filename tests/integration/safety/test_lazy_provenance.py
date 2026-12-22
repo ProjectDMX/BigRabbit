@@ -15,7 +15,7 @@ from bigrabbit.safety import Evidence, Policy, PolicyConfig, safeserve
 from safeserve import Policy as Guard
 from safeserve import Role, SessionState, Span, ToolCall, udf
 from safeserve.probes import ProbeRegistry
-from safeserve.signal_processor import SignalProcessor
+from safeserve.signal_processor import FlaggedPages, SignalProcessor
 from safeserve.types import OUTPUT_ROLES, num_pages
 from test_policy import DRIFT, IPI, page
 from test_policy_sources import Characters
@@ -514,3 +514,14 @@ def test_invalid_attention_page_does_not_wrap_or_overflow(page_id):
     assert not lazy.signals.has_attention_rows(lazy.state, Span(32, 34))
     assert set(lazy.state.rows) == {33}
     assert lazy.state.incomplete == {32, 33}
+
+
+def test_cutoff_tie_is_scored_eagerly():
+    # Seven pages tie within an ulp for the top six, and only pages 0 and 1 are flagged.
+    rows = [*[{0: .125, 7: .875} for _ in range(7)], {7: .375, 8: .625},
+            {**dict.fromkeys(range(1, 7), 61 / 1024), 7: 146 / 1024, 8: .5}]
+    ev = Evidence(128, [(0, 112)], [], {}, {}, list(enumerate(rows, 128)))
+    flagged, span = FlaggedPages(weights={0: 1., 1: 1.}), Span(136, 137)
+    for turn in turns(Policy(ipi_firewall=IPI), ev):
+        turn.state.append(9, Role.TOOL_CALL, None)
+        assert turn.signals.action_mass(turn.state, span, flagged).value == .119140625
