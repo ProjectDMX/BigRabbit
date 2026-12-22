@@ -471,7 +471,8 @@ class Scheduler(SchedulerIOMixin):
         )
 
     def _engine_report(self) -> dict:
-        return {**self.flow.status.engine_counters(), "held_tokens": self.flow.results.held_tokens}
+        results = self.flow.results
+        return {**self.flow.status.engine_counters(), "held_tokens": results.held_tokens, "safety": results.safety}
 
     def _engine_record(self, uid: int, target: tuple | None = None) -> dict:
         """A request's engine record as it ends, from the components that own its parts, with

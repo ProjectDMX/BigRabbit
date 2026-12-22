@@ -22,8 +22,8 @@ uses its mobile layout with reduced motion.
 | `dsh-web.png` | DSH Web 0.1.5-rc.3 launched with BigRabbit in an isolated workspace. A local demo endpoint supplied the example conversation. |
 | `dsh-review.png`, `dsh-review-details.png` | Compact and expanded views of one real [DSH Web](https://github.com/deepseek-ai/deepseek-harness) 0.1.5-rc.3 approval with Flash-Next 2-bit and the bundled Safety plan. The Star Cards demo uses a read-only tool and fictional cards. |
 | `monitor.png` | Project screenshot of the [BigRabbit Monitor](../../docs/monitoring.md#br-monitor) running on an RTX A6000. |
-| `build-time.svg` | Time to finish the WorldBuild Bench replay, in minutes. Data from [BigRabbit Figure 2](https://arxiv.org/abs/2612.22935), rounded to one decimal place. [Run configurations](../../docs/performance.md#eight-agent-replay). |
-| `serving.svg`, `serving-mobile.svg` | [Maximum output throughput](../../docs/performance.md) on one RTX 5090 for Qwen4 UD-Q4_K_XL and Flash-Next UD-IQ2_XS. |
+| `build-time.svg` | Time to finish the WorldBuild Bench replay, in minutes. Data from [BigRabbit Figure 2](https://arxiv.org/abs/2612.22935), rounded to one decimal place. [Run configurations](https://arxiv.org/pdf/2612.22935#page=14). |
+| `serving.svg`, `serving-mobile.svg` | [Sustained output and per-engine settings](../../docs/performance.md#sustained-throughput) on one RTX 5090 for Qwen4 UD-Q4_K_XL and Flash-Next UD-IQ2_XS. |
 | `single.svg`, `single-mobile.svg` | BigRabbit [8K prefill](../../docs/data/readme-prefill.csv) and [single-request decode](../../docs/data/readme-decode.csv) on RTX 4090 and RTX 5090. Chinese charts live in `zh-CN/`. |
 | `quality-delta.svg` | Selected Flash-Next scores and differences in percentage points from [unrounded counts](../../docs/data/flash-next-quality.csv), with [average on-GPU expert sizes](../../docs/quality.md#average-on-gpu-expert-size). |
 | `rabbit-ride-demo.mp4` | Original 89.234-second Rabbit Ride demo, H.264 at 1920 × 1080, 9,588,452 bytes. Recovered from the [GitHub attachment](https://github.com/user-attachments/assets/b16e0d9f-2f54-466f-8a53-eda333af770f) and stored unchanged. |

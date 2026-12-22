@@ -4,8 +4,8 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 
 from bigrabbit.protocol.function_call_parser import FunctionCallParser, coerce_tools
-from bigrabbit.third_party.safeserve import Span, ToolCall
-from bigrabbit.third_party.safeserve.channel import DecodeRoleTracker, Role
+from safeserve import Span, ToolCall
+from safeserve.channel import DecodeRoleTracker, Role
 from tokenizers.decoders import DecodeStream
 
 

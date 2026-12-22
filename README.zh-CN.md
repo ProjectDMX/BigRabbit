@@ -5,11 +5,11 @@
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <strong>简体中文</strong><br>
-  <a href="#快速开始"><strong>快速开始</strong></a> &emsp;·&emsp;
-  <a href="#支持的模型">模型</a> &emsp;·&emsp;
-  <a href="docs/zh-CN/safety.md">安全功能</a> &emsp;·&emsp;
-  <a href="https://arxiv.org/abs/2612.22935">论文</a> &emsp;·&emsp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">Slack 社区</a>
+  <a href="#快速开始"><strong>🚀&nbsp;快速开始</strong></a> &emsp;·&emsp;
+  <a href="#支持的模型">📦&nbsp;模型</a> &emsp;·&emsp;
+  <a href="docs/zh-CN/safety.md">🛡️&nbsp;安全功能</a> &emsp;·&emsp;
+  <a href="https://arxiv.org/abs/2612.22935">📄&nbsp;论文</a> &emsp;·&emsp;
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">💬&nbsp;Slack 社区</a>
 </p>
 
 <p align="center"><picture>
@@ -50,7 +50,7 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
   <img src="assets/readme/zh-CN/hotel-safety-mobile.png" width="100%" alt="酒店网页诱导智能体下单。大白兔把探针信号和 KV 块一起缓存，通过注意力追溯影响下单的网页片段。SafeServe 挑出相关片段交给原模型复核。你拒绝后，智能体继续比价。开发者也可以添加探针检测越狱行为。">
 </picture></p>
 
-- **降低风险**。在 Flash-Next 125B 上，审查完整对话时的[攻击成功率](https://arxiv.org/pdf/2612.25579#page=13)为 **18.1%**，使用 SafeServe 后降至 **5.0%**。
+- **降低风险**。SafeServe 将[攻击成功率](https://arxiv.org/pdf/2612.25579#page=13)最高降低 **13×**（Flash-Next 125B **43.1% → 5.0%**，Qwen3.5-27B **82.5% → 6.3%**），误拦截率 **≤ 1.4%**。
 - **保持解码速度**。在单张 RTX 4090 上，启用 SafeServe 后，[单请求解码的额外开销](https://arxiv.org/pdf/2612.25579#page=15)低于 **1.8%**。
 
 [审批与重放](docs/zh-CN/safety.md#在-dsh-中审批) · [编写探针](docs/zh-CN/safety.md#添加探针) · [添加策略](docs/zh-CN/safety.md#添加策略)
@@ -62,12 +62,12 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/zh-CN/serving-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/zh-CN/serving.svg">
-  <img src="assets/readme/zh-CN/serving-mobile.png" width="100%" alt="单张 RTX 5090 最大输出速度（tok/s）。Qwen4 Q4 上大白兔 1,552.0、FreeToken 789.3、Strata 500.4。Flash-Next IQ2 上大白兔 326.3、FreeToken 232.0、Strata 211.9。">
+  <img src="assets/readme/zh-CN/serving-mobile.png" width="100%" alt="单张 RTX 5090 并发输出速度（tok/s）。Qwen4 Q4 上大白兔 1,708、FreeToken 836、Strata 872。Flash-Next IQ2 上大白兔 518、FreeToken 273、Strata 369。">
 </picture>
 
-<sub>RTX 5090 · GPQA Diamond 与数学题 · 端到端输出速度（tok/s）</sub>
+<sub>RTX 5090 · 大白兔与 Strata 上下文上限 256K · FreeToken 32K · [数据与复现](docs/zh-CN/performance.md#并发吞吐)</sub>
 
-[性能测试（英文）→](docs/performance.md) · [智能体工作负载（英文）](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
+[性能测试 →](docs/zh-CN/performance.md) · [智能体工作负载](docs/zh-CN/performance.md#智能体工作负载) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
 
 <details>
 <summary><strong>单请求预填与解码</strong></summary>

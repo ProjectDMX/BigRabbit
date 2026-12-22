@@ -2,8 +2,8 @@
 
 Components keep their tensor layouts over reserved address ranges. A unit -- a KV page, a
 state slot, a record row -- is usable once every block its bytes touch is mapped. Blocks
-whose units are all released stay mapped for the same component and are unmapped only when
-another component needs physical space, after the GPU work that last used them finished."""
+whose units are all released can change owners once their last GPU users finish. Each
+block can keep its previous address mapped for the return trip, with only one owner."""
 from __future__ import annotations
 
 import importlib
@@ -44,6 +44,7 @@ class PhysicalBlocks:
         self.handles = [vmm.create(index, self.granularity) for _ in range(count)]
         self.free = list(range(count))
         self.regions: list[Region] = []
+        self.previous: dict[int, tuple[Region, int]] = {}
         self.units: list[Units] = []
         self.releases = 0  # orders idle chunks by when they became idle
         self.pending_releases: dict[int, _Release] = {}  # releases not yet complete
@@ -83,6 +84,10 @@ class PhysicalBlocks:
     def acquire(self, plan) -> bool:
         """Hold ``plan``'s units (pairs of Units and unit ids) together: map what they touch,
         taking idle blocks of any component if needed; all or nothing."""
+        return self.acquire_or_shortfall(plan) == 0
+
+    def acquire_or_shortfall(self, plan) -> int:
+        """Acquire the plan and return zero, or leave it untouched and report the missing blocks."""
         holds = []  # (units, ids, [(region, chunk of every hold)])
         touched: dict[Region, np.ndarray] = {}
         for units, ids in plan:
@@ -93,8 +98,10 @@ class PhysicalBlocks:
                 touched[region] = np.union1d(touched.get(region, chunks), chunks)
         missing = [(r, c[r.block[c] < 0]) for r, c in touched.items()]
         short = sum(len(c) for _, c in missing) - len(self.free)
-        if short > 0 and not self.reclaim(short, touched):
-            return False
+        if short > 0:
+            deficit = self._reclaim_or_shortfall(short, touched, missing)
+            if deficit:
+                return deficit
         for region, chunks in missing:
             chunks = np.sort(chunks)
             for run in np.split(chunks, np.flatnonzero(np.diff(chunks) != 1) + 1):
@@ -106,7 +113,7 @@ class PhysicalBlocks:
                 region.idle[chunks] = -1
                 region.idle_event[chunks] = None
             units.held += units.distinct(ids)
-        return True
+        return 0
 
     def fits(self, plan: dict, cold: dict | None = None, *, workspace: int = 0) -> bool:
         """Whether ``plan``'s units (Units -> ids) could all be held now; nothing is mapped or
@@ -133,9 +140,8 @@ class PhysicalBlocks:
             short += int((hit & ~mapped).sum()) - int(spare.sum())
         return short <= 0
 
-    def reclaim(self, count: int, keep: dict) -> bool:
-        """Unmap ``count`` idle chunks, oldest release first, sparing ``keep`` (region ->
-        chunk ids); False, with nothing unmapped, when there are not that many."""
+    def _reclaim_or_shortfall(self, count: int, keep: dict, missing: list) -> int:
+        """Take idle chunks oldest first, excluding the plan's own chunks."""
         candidates = []
         for index, region in enumerate(self.regions):  # deterministic order on every TP rank
             idle = np.flatnonzero(region.idle >= 0)
@@ -143,10 +149,31 @@ class PhysicalBlocks:
                 idle = np.setdiff1d(idle, keep[region], assume_unique=True)
             candidates.extend((int(region.idle[c]), index, int(c), region) for c in idle)
         if len(candidates) < count:
-            return False
-        for _, _, chunk, region in sorted(candidates, key=lambda c: c[:3])[:count]:
-            region.unmap(chunk)
-        return True
+            return count - len(candidates)
+        victims = sorted(candidates, key=lambda c: c[:3])[:count]
+        wanted = {(r, int(c)) for r, chunks in missing for c in chunks}
+        begin = time.perf_counter()
+        # Many blocks share the same initialization and release events.
+        events = (event for _, _, i, r in victims for event in (r.init_event[i], r.idle_event[i]))
+        for event in dict.fromkeys(events):
+            if event is not None:
+                event.synchronize()
+        # Match every reusable address first so an early miss cannot take
+        # a physical block that a later hit in this plan could reuse.
+        for _, _, chunk, region in victims:
+            block = region.detach(chunk)
+            old = self.previous.get(block)
+            if old in wanted:
+                target, index = old
+                del target.saved[index]
+                target.block[index] = block
+            else:
+                if old is not None:
+                    old[0].discard_mapping(old[1])
+                self.free.append(block)
+            self.previous[block] = (region, chunk)
+        self.map_seconds += time.perf_counter() - begin
+        return 0
 
     def status(self) -> dict:
         """Physical bytes by state: free; held by units (``used`` of it is the units' own
@@ -199,12 +226,15 @@ class PhysicalBlocks:
         for region in self.regions:
             for chunk in range(region.aliases):
                 vmm.unmap(region.base + chunk * self.granularity, self.granularity)
+            for chunk in region.saved:
+                vmm.unmap(region.base + chunk * self.granularity, self.granularity)
             for chunk in np.flatnonzero(region.block >= 0):
                 vmm.unmap(region.base + int(chunk) * self.granularity, self.granularity)
             vmm.free_range(region.base, region.size)
         for handle in self.handles:
             if handle is not None:
                 vmm.release(handle)
+        self.previous.clear()
         self.regions, self.handles, self.free = [], [], []
 
 
@@ -238,6 +268,7 @@ class Region:
         self.aliases = 0
         count = self.size // g
         self.block = np.full(count, -1, dtype=np.int64)  # physical block backing each chunk
+        self.saved: dict[int, int] = {}  # inactive mappings, never counted as owned
         self.refs = np.zeros(count, dtype=np.int64)      # unit holds on each chunk
         self.idle = np.full(count, -1, dtype=np.int64)   # release order of a mapped, unheld chunk
         self.idle_event = np.empty(count, dtype=object)  # the _Release that made a chunk idle
@@ -262,13 +293,20 @@ class Region:
         unit holds)."""
         blocks, g, vmm = self.blocks, self.blocks.granularity, _vmm()
         begin = time.perf_counter()
+        mapped = 0
         for chunk in range(first, first + count):
+            if self.block[chunk] >= 0:
+                continue
+            if chunk in self.saved:
+                self.discard_mapping(chunk)
             block = blocks.free.pop()
             vmm.map(blocks.device.index, self.base + chunk * g, g, blocks.handles[block])
             self.block[chunk] = block
-        vmm.set_access(blocks.device.index, self.base + first * g, count * g)
-        blocks.map_count += count
-        self.maps += count
+            mapped += 1
+        if mapped:
+            vmm.set_access(blocks.device.index, self.base + first * g, count * g)
+            blocks.map_count += mapped
+            self.maps += mapped
         # An allocator segment is uninitialized storage. Its growth can run inside
         # the CUDA allocator and must not re-enter PyTorch.
         if not self.aliases:
@@ -278,20 +316,19 @@ class Region:
             self.init_event[first:first + count] = event
         blocks.map_seconds += time.perf_counter() - begin
 
-    def unmap(self, chunk: int) -> None:
-        blocks = self.blocks
-        begin = time.perf_counter()
-        # Its zeroing and the last kernel or copy using it have finished.
-        if self.init_event[chunk] is not None:
-            self.init_event[chunk].synchronize()
-        self.idle_event[chunk].synchronize()
-        _vmm().unmap(self.base + chunk * blocks.granularity, blocks.granularity)
-        blocks.free.append(int(self.block[chunk]))
+    def detach(self, chunk: int) -> int:
+        """Keep the former mapping after the pool has waited for its users."""
+        block = self.saved[chunk] = int(self.block[chunk])
         self.block[chunk], self.idle[chunk] = -1, -1
         self.idle_event[chunk] = self.init_event[chunk] = None
-        blocks.unmap_count += 1
+        return block
+
+    def discard_mapping(self, chunk: int) -> None:
+        g = self.blocks.granularity
+        _vmm().unmap(self.base + chunk * g, g)
+        del self.blocks.previous[self.saved.pop(chunk)]
+        self.blocks.unmap_count += 1
         self.unmaps += 1
-        blocks.map_seconds += time.perf_counter() - begin
 
 
 class Claim:
@@ -373,8 +410,7 @@ class Units:
         return self.blocks.acquire([(self, units)])
 
     def release(self, units) -> None:
-        """Drop the units' holds. A chunk nobody holds stays mapped; another component may
-        take it once the work already queued on the engine stream is done."""
+        """Drop holds. Reclaim waits for the last users of each idle block."""
         units = np.asarray(units, dtype=np.int64)
         self.held -= self.distinct(units)
         release = None

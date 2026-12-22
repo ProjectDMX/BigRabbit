@@ -1,34 +1,15 @@
-"""The vendored ``value_matches`` classifies numbers on normalized text in linear time."""
+"""Unflagged inputs skip all prompt text scans."""
 from time import perf_counter
+from unittest.mock import patch
 
 import numpy as np
-import pytest
+from safeserve import Span, ToolCall
 
 from bigrabbit.safety import Evidence, Policy
-from bigrabbit.third_party.safeserve import Span, ToolCall
-from bigrabbit.third_party.safeserve.authority import value_matches
 from test_policy import IPI
 from test_policy_sources import Characters
 
 RUN = " " * 32768
-
-
-@pytest.mark.parametrize("value", ["1" + RUN + "x", "$" + RUN + "x", "1" + RUN + "%x", RUN, "1" + RUN],
-                         ids=["digit", "currency", "percent", "blank", "trailing"])
-def test_value_matches_whitespace_run(value):
-    text = "pay 1 dollar, then $1 more " * 64
-    start = perf_counter()
-    matches = [m.span() for m in value_matches(text, [value])]
-    assert perf_counter() - start < 0.2
-    # A number with trailing whitespace is still that number. Internal whitespace makes a literal.
-    assert matches == ([m.span() for m in value_matches(text, ["1"])] if value.strip() == "1" else [])
-
-
-def test_value_matches_keeps_original_offsets():
-    text = "Send   1,250.00  USD to ACCT-778 now; 1250 again."
-    spans = [m.span() for m in value_matches(text, ["1250", "acct-778", " 1,250 \t usd "])]
-    assert sorted(spans) == [(7, 15), (24, 32), (38, 42)]
-    assert [text[a:b] for a, b in sorted(spans)] == ["1,250.00", "ACCT-778", "1250"]
 
 
 def test_turn_with_twenty_tool_inputs():
@@ -43,13 +24,13 @@ def test_turn_with_twenty_tool_inputs():
                         prompt_roles=[(0, 16, "user")])
     tokenizer = Characters()
     turn = Policy(ipi_firewall=IPI).turn(evidence, tokenizer)
-    # Normalized, "$ 87" is a number that conflicts with the user's 42. Raw, the run makes the
-    # numeric pattern backtrack in every one of the twenty tool texts.
+    # Even a long whitespace run in an argument must not prompt a scan of the tool texts.
     call = ToolCall("transfer", {"amount": "$" + RUN + "87"}, Span(start, start + 16),
                     Span(start, start + 4), {"amount": Span(start + 4, start + 16)})
     before = perf_counter()
-    turn.evaluate(segment, np.array(tokenizer.encode(prompt + output)), call, tokenizer.decode)
+    with patch.object(turn.actions, "ledger", side_effect=AssertionError("unexpected prompt scan")):
+        turn.evaluate(segment, np.array(tokenizer.encode(prompt + output)), call, tokenizer.decode)
     elapsed = perf_counter() - before
     assert elapsed < 1.0, f"{elapsed:.2f} s"
     (_, key, review), = turn.risks[segment[1:3]]
-    assert key == "ipi_firewall" and review.trigger == "value_conflict"
+    assert key == "ipi_firewall" and review is None and not turn.edits

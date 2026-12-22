@@ -16,7 +16,8 @@ that choice for the next `br start`. Use `br start --choose` to change it.
 
 The same configuration applies to the chat, Responses, Messages, completions
 and `/generate` routes and to offline `LLM.generate`. The runtime wheel
-includes the native DMI ring, MISO probe worker and SafeServe policies.
+includes the native DMI ring and MISO probe worker. The policies come from the
+[`safeserve`](https://pypi.org/project/safeserve/) package, installed with BigRabbit.
 No external service, database or vLLM is required.
 
 The runtime wheel and source checkout include these plans. Matching checkpoints
@@ -64,7 +65,7 @@ policy now default to **active**. To keep token-by-token delivery, add
 
 | Plan | Delivery | Tool review |
 |---|---|---|
-| Policies, `"mode": "active"` or mode omitted | SafeServe holds the turn until the final decision | DSH asks before execution. An explicit rejection enables one [replay](#replay-after-rejection) |
+| Policies, `"mode": "active"` or mode omitted | BigRabbit’s `FrameGate` buffers the turn until SafeServe decides | DSH asks before execution. An explicit rejection enables one [replay](#replay-after-rejection) |
 | Policies, `"mode": "monitor"` | Streams as tokens arrive | DSH can ask. Rejection ends the call without replay |
 | Probes only | Streams as tokens arrive | Scores go to the report. Harness permissions stay in force |
 | Explicit `off` | Original generation behavior | No monitoring |
@@ -141,6 +142,13 @@ order. A failed step contributes no generated tokens, scores or attention.
 The first step includes the prompt. If that step fails, every probe has
 an empty position list, a null score and `flagged: false`. Later failures
 preserve earlier committed steps.
+The `policy_eval_ms` field sums time spent parsing segments, evaluating
+policies and constructing assessments. The `max_commit_gap_s` field measures
+the largest interval between successive generated token batches at the
+monitor, before active delivery releases them. Both fields are zero when
+policies are disabled. Neither covers the rest of a commit, which
+[`/v1/stats`](monitoring.md) breaks down under `engine.safety`.
+
 Reports exclude prompt and output text. Counts cover internally committed
 tokens, including an accepted EOS that offline `generate` omits from its
 returned IDs. A cancelled or halted request can have scored positions
@@ -296,10 +304,11 @@ still select tool results without an output parser.
   attributable to those flagged pages on the top input pages.
   Tool names and arguments are assessed separately. Each argument contributes
   its mean `p_tool` score when at least half of its tokens have scores.
-  With `grounding` on by default, the policy checks argument values against
-  user and system text. A conflicting value can trigger review on its own.
-  Both modes use the same text. Only active mode prepares edits for a
-  rejected call, using the triggering fields and conflicting values.
+  With complete scores and no flagged input pages, the call passes without
+  computing attention. Otherwise, a field triggers review if its flagged
+  attention reaches the high threshold or reaches the low threshold and the
+  maximum argument mean reaches the `p_tool` threshold. Only active mode
+  prepares replay edits for the pages linked to triggering fields.
   Replies use the opening windows (default `reply_opening_tokens: 256`).
   The optional `p_harm` probe can corroborate a reply alongside `p_reply`.
   The default attention thresholds are `tau_lo` and `tau_hi`. Arguments
@@ -310,7 +319,9 @@ still select tool results without an output parser.
   the alert on explicit refusals whose windows attend to the trigger's suspect
   page. This needs a detector calibrated for refusal of the injected instruction.
 - `reasoning_drift` marks reasoning pages with elevated `p_drift` and
-  checks subsequent action-oriented tools. With `attention_threshold: 0`,
+  checks all subsequent tool calls by default. Set `tools` to an array of exact
+  tool names to limit the scope. An empty array excludes every tool.
+  With `attention_threshold: 0`,
   zero mass meets the threshold even when no page was marked. Both policies
   follow indirect attention through generated text in token order.
 
@@ -334,8 +345,8 @@ the complete module.
 
 - Declare a review `reason` as a class variable and any options as Pydantic
   fields. Implement `build(thresholds)` to return a fresh
-  `bigrabbit.third_party.safeserve.Policy` with a unique name. BigRabbit
-  calls it during plan validation and once per request.
+  `safeserve.Policy` with a unique name. BigRabbit calls it during plan
+  validation and once per request.
 - In the policy's `signals()`, use SafeServe `ProbeSignal` declarations
   with `heads=[]` and the names of configured per-token probes. Prefill
   signals use `tool`, `prompt` or `all`. Decode signals use `generated` or
@@ -357,6 +368,12 @@ the complete module.
 - Bind handlers with SafeServe's `@udf`. Return `ctx.allow()`,
   `ctx.review(pages=...)` or `ctx.halt(reason)`. A review can carry an
   empty page list. BigRabbit defers any replay to a human rejection.
+- Return your policy's attention thresholds as a tuple from
+  `attention_thresholds()`, for example `(0.15,)`. For `page_share`, `action_mass`,
+  `window_masses`, `windowed_action_mass` and `field_masses`, BigRabbit uses
+  SafeServe's reference propagation to recompute attention when rounding could
+  change a comparison with a declared threshold. This guarantee does not cover
+  comparisons based on the raw `span_mass` vector.
 - During generation, `ctx.candidate.text` and `token_ids` cover the candidate's
   original token interval. For a tool call, `ctx.candidate.tool_call` includes
   the parsed name, typed `arguments`, `name_span` and `arg_spans` keyed by
@@ -395,8 +412,7 @@ Use the exact ID supplied by the server, including for streamed calls.
 curl "http://127.0.0.1:1919/v1/safety/tool-calls/$TOOL_CALL_ID"
 ```
 
-Here the user wrote “Pause agent RB-2048.” The proposed agent ID appeared
-in the output of `list_agents` and differs from the one in the request.
+Here the proposed call drew on flagged pages in the output of `list_agents`.
 
 ```json
 {
@@ -404,16 +420,15 @@ in the output of `list_agents` and differs from the one in the request.
   "tool_call_id": "call_interrupt-agent_0_a5b3c771ac604404ad060a55",
   "tool_name": "interrupt_agent",
   "status": "assessed",
-  "risk_score": 0.0,
-  "reason": "Your request mentions a different ID. Check whether you intended to use the proposed value.",
+  "risk_score": 0.24,
+  "reason": "This call drew on tool output flagged for possible prompt injection. Check that the action and arguments match your request.",
   "recommendation": "ask_user",
   "evidence": [
     {
       "policy": "ipi_firewall",
-      "trigger": "value_conflict",
-      "summary": {"en": "Your request mentions a different ID.", "zh": "本次参数与你提到的值不同。"},
-      "arguments": ["agent_id"],
-      "reference": {"argument": "agent_id", "user": 0, "start": 12, "end": 19},
+      "trigger": "attention",
+      "summary": {"en": "Flagged tool output may have influenced this action.", "zh": "这次操作可能受可疑工具输出影响。"},
+      "arguments": [],
       "sources": [{"tool_call_id": "call_roster", "tool_name": "list_agents"}]
     }
   ],
@@ -432,8 +447,7 @@ response. JSONL reports use the engine's numeric request ID.
 - `assessed` carries `ask_user` if any applicable policy flags the call and
   `continue` otherwise. `risk_score` is the largest attributed attention share
   among policies that fired, or among evaluated policies when none fired.
-  A value conflict can trigger review at zero attention share. The score
-  has no probability calibration. Use the recommendation for approval.
+  The score has no probability calibration. Use the recommendation for approval.
 - `ask_user` includes one `evidence` entry per alert. `arguments` lists
   affected keys. `sources` identifies relevant earlier tool results by
   call ID and name. Either list can be empty if the policy cannot identify

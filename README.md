@@ -5,11 +5,11 @@
 
 <p align="center">
   <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a><br>
-  <a href="#quick-start"><strong>Quick start</strong></a> &ensp;·&ensp;
-  <a href="#supported-models">Models</a> &ensp;·&ensp;
-  <a href="docs/safety.md">Safety</a> &ensp;·&ensp;
-  <a href="https://arxiv.org/abs/2612.22935">Technical Report</a> &ensp;·&ensp;
-  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">Slack</a>
+  <a href="#quick-start"><strong>🚀&nbsp;Quick start</strong></a> &ensp;·&ensp;
+  <a href="#supported-models">📦&nbsp;Models</a> &ensp;·&ensp;
+  <a href="docs/safety.md">🛡️&nbsp;Safety</a> &ensp;·&ensp;
+  <a href="https://arxiv.org/abs/2612.22935">📄&nbsp;Technical Report</a> &ensp;·&ensp;
+  <a href="https://app.slack.com/t/bigrabbit-workspace/join/cF9W5ZX6ngm">💬&nbsp;Slack</a>
 </p>
 
 <p align="center"><picture>
@@ -48,7 +48,7 @@ A model can show signs of doubt and still fall for a prompt injection or jailbre
   <img src="assets/readme/hotel-safety-mobile.png" width="100%" alt="A hotel page tells a travel agent to book a room. BigRabbit caches probe signals alongside KV blocks and uses attention to trace a proposed booking to the page. SafeServe selects relevant excerpts for the same model to review. After you reject the call, the agent finishes comparing prices. A custom probe can also flag jailbreak attempts.">
 </picture></p>
 
-- **Lower risk.** [Attack success](https://arxiv.org/pdf/2612.25579#page=13) on Flash-Next 125B fell from **18.1%** with a full-history judge to **5.0%** with SafeServe.
+- **Lower risk.** SafeServe cuts [attack success](https://arxiv.org/pdf/2612.25579#page=13) up to **13×** (**43.1% → 5.0%** on Flash-Next 125B; **82.5% → 6.3%** on Qwen3.5-27B) with **≤ 1.4%** false blocks.
 - **No slowdown.** On an RTX 4090, BigRabbit’s [single-request decode overhead](https://arxiv.org/pdf/2612.25579#page=15) stayed **below 1.8%**.
 
 [Approval and replay](docs/safety.md#approval-in-dsh) · [Write a probe](docs/safety.md#add-a-probe) · [Add a policy](docs/safety.md#add-a-policy)
@@ -60,10 +60,10 @@ BigRabbit delivers **SOTA single-request performance** and uses dynamic right-si
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/serving-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/serving.svg">
-  <img src="assets/readme/serving-mobile.png" width="100%" alt="Maximum output on one RTX 5090, in tok/s. Qwen4 Q4 — BigRabbit 1,552.0, FreeToken 789.3, Strata 500.4. Flash-Next IQ2 — BigRabbit 326.3, FreeToken 232.0, Strata 211.9.">
+  <img src="assets/readme/serving-mobile.png" width="100%" alt="Concurrent output on one RTX 5090, in tok/s. Qwen4 Q4 — BigRabbit 1,708, FreeToken 836, Strata 872. Flash-Next IQ2 — BigRabbit 518, FreeToken 273, Strata 369.">
 </picture>
 
-<sub>RTX 5090 · GPQA Diamond + math · End-to-end output (tok/s)</sub>
+<sub>RTX 5090 · Context limits · BigRabbit and Strata 256K · FreeToken 32K · [Data and scripts](docs/performance.md#sustained-throughput)</sub>
 
 [Benchmarks →](docs/performance.md) · [Agent workloads](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
 

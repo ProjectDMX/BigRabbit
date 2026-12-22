@@ -214,7 +214,9 @@ class SpeculativeLedger:
         """Pieces of ``[start, end)`` to deliver now, or None when held.
 
         ``hold()`` is called (under the lock) only when the rows must be
-        retained; it returns an owned payload handed back by :meth:`release`.
+        retained; it returns the payload that :meth:`release` hands back. The
+        payload must stay readable until then: a copy, or views whose buffer is
+        not reused while they exist.
         """
         with self._lock:
             queue = self._held.get(rid)

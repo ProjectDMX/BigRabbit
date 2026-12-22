@@ -410,14 +410,15 @@ class SpeculativeDecoder:
         limits = make_device_tensor([req.max_device_len for req in batch.reqs], torch.int32, self.engine.device)
         remaining = (limits - batch.query_starts_device - 1).clamp_min(0)
         counts = torch.minimum(kept + 1, remaining) * active
-        kept = (counts - 1).clamp_min(0)
         if draft.probabilities is not None:
+            kept = (counts - 1).clamp_min(0)
             positions = torch.arange(draft.probabilities.shape[1], device=self.engine.device)
             draft.probabilities.masked_fill_(positions[None, :, None] >= kept[:, None, None], 0)
 
         # The verify batch holds only the positions the gate kept: reading the kept counts here
         # (the round's one wait on the device) sizes it, and picks its graph, by the real rows.
-        kept_lengths = kept.tolist()
+        query_rows = torch.stack((batch.query_starts_device, counts)).tolist()
+        kept_lengths = [max(count - 1, 0) for count in query_rows[1]]
         # Target attention overwrites every provisional query, layer by layer,
         # while retaining only the already verified prefix before the round.
         for req, start, length in zip(views, starts, kept_lengths, strict=True):
@@ -425,7 +426,7 @@ class SpeculativeDecoder:
         verify = Batch(views, is_speculative_verify=True,
                        replay_shapes=window.replay_shapes,
                        query_starts_device=batch.query_starts_device,
-                       query_lengths_device=counts,
+                       query_lengths_device=counts, query_rows=query_rows,
                        query_indptr_device=torch.cat((torch.zeros(1, dtype=torch.int32, device=counts.device),
                                                       counts.cumsum(0, dtype=torch.int32))))
         if state is not None:

@@ -13,11 +13,11 @@
 | 接入编程智能体 | [启动智能体](cli.md#br-launch) · [DSH Web](cli.md#dsh) · [网页搜索](cli.md#网页工具) |
 | 查看延迟、吞吐量和内存占用 | [运行监控](monitoring.md) · [命令行参考](cli.md) |
 
-## 性能与质量（英文）
+## 性能与质量
 
-- [智能体工作负载](../performance.md#agent-workloads)介绍并发编程会话和八个智能体协作任务的回放结果。
-- [推理性能](../performance.md#maximum-throughput)对比不同 GPU 上的吞吐量、首个 token 的延迟和解码速度。
-- [量化质量](../quality.md)对比专家权重的显存占用和六项基准测试的得分。
+- [智能体工作负载](performance.md#智能体工作负载)介绍并发编程会话和八个智能体协作任务的回放结果。
+- [推理性能](performance.md#并发吞吐)对比并发吞吐和单请求速度。
+- [量化质量（英文）](../quality.md)对比专家权重的显存占用和六项基准测试的得分。
 
 ## 开发文档（英文）
 

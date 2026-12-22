@@ -16,7 +16,7 @@ def monitor(path):
                              policies=SimpleNamespace(active=False))
     m = runtime.Monitor(config)
     m.projection = SimpleNamespace(groups={}, cached=(), columns={})
-    m.executor = SimpleNamespace(start=lambda uid, prompt: {}, run=lambda steps, score: score(),
+    m.executor = SimpleNamespace(start=lambda uid, prompt: {}, scopes=lambda record: (), run=lambda steps, score: score(),
                                  score=lambda *args: None, finalize=lambda record: None,
                                  cancel=lambda uid: None, close=lambda: None)
     return m
@@ -215,3 +215,51 @@ def test_finish_after_close_raises(tmp_path):
     assert not thread.is_alive(), "finish after close deadlocked"
     assert outcome == ["Safety monitor is closed"] and not m.records
     assert [json.loads(r)["request_id"] for r in (tmp_path / "reports.jsonl").read_text().splitlines()] == [1]
+
+
+def test_active_report_times_policy_and_pre_delivery_progress(tmp_path, monkeypatch):
+    path = tmp_path / "timings.jsonl"
+    m = monitor(path)
+    times = iter([5., 5.002, 5.020, 5.025])
+    monkeypatch.setattr(runtime, "perf_counter", lambda: next(times))
+    try:
+        record = start(m, 7)
+        m.config.policies.active = True
+        monkeypatch.setattr(record, "_evaluate", lambda tokens, finished: None)
+        record._advance([1, 2, 3], False)
+        record._advance([1, 2, 3, 4], True)
+        record.finish("complete")
+    finally:
+        m.close()
+    row = json.loads(path.read_text())
+    assert row["policy_eval_ms"] == pytest.approx(7.)
+    assert row["max_commit_gap_s"] == pytest.approx(.023)
+
+
+def test_failed_policy_time_excludes_commit_gap(tmp_path, monkeypatch):
+    path = tmp_path / "reports.jsonl"
+    m = monitor(path)
+    try:
+        record = start(m, 7)
+        m.config.policies.active = True
+        record.last_commit = 1.
+        record.max_commit_gap = .25
+        clock = 3.
+        monkeypatch.setattr(runtime, "perf_counter", lambda: clock)
+
+        def fail(tokens, finished):
+            nonlocal clock
+            clock += .125
+            raise ValueError("policy failed")
+
+        monkeypatch.setattr(record, "_evaluate", fail)
+        step = SimpleNamespace(uid=7, tokens=[1, 2, 3], start=0, end=2, finished=True, prefix=None)
+        errors, _, _ = m.commit([step])
+        assert "policy failed" in errors[7][0]
+        assert record.last_commit == 1.
+    finally:
+        m.close()
+    report = json.loads(path.read_text())
+    assert report["status"] == "error"
+    assert report["policy_eval_ms"] == 125.
+    assert report["max_commit_gap_s"] == .25

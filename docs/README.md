@@ -16,7 +16,7 @@
 ## Performance and quality
 
 - [Agent workloads](performance.md#agent-workloads) covers concurrent coding sessions and an eight-agent replay.
-- [Serving performance](performance.md#maximum-throughput) compares throughput, first-token latency and decode speed across GPUs.
+- [Serving performance](performance.md#sustained-throughput) compares concurrent throughput and single-request speeds.
 - [Quantization quality](quality.md) compares expert memory use and scores across six benchmarks.
 
 ## Development

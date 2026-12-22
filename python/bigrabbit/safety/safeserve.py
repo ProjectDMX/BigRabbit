@@ -5,11 +5,20 @@ from collections import defaultdict
 from dataclasses import replace
 
 import numpy as np
-from bigrabbit.third_party.safeserve import (
-    ActionExecutor, ActionKind, Candidate, HFTokenizer, PolicyContext, Role,
-    SessionState, SignalProcessor, Span, ToolCall,
+from safeserve import (
+    ActionExecutor,
+    ActionKind,
+    Candidate,
+    HFTokenizer,
+    PolicyContext,
+    Role,
+    SessionState,
+    SignalProcessor,
+    Span,
+    SparseAttentionView,
+    ToolCall,
 )
-from bigrabbit.third_party.safeserve.types import num_pages
+from safeserve.types import num_pages
 
 from .probes import sigmoid
 from .replay import plan_edits
@@ -48,7 +57,8 @@ class _LazySessionState(SessionState):
         self.token_ids = [0] * self.decode_start
         self._flushing = False
         self._compact_upto = 0
-        self._ledgers = {}
+        self._sparse = SparseAttentionView(self.page_size)
+        self._aligned_rows = 0
 
     def append(self, count, role, tokens):
         if count <= 0:
@@ -74,6 +84,8 @@ class _LazySessionState(SessionState):
     def flush_attention(self):
         if self._flushing or self._materialized_upto == len(self):
             return
+        # Dense state takes over for the rest of this turn.
+        self._sparse.reset()
         # SafeServe rebuilds [decode_start, len(state)) when late rows arrive.
         # Present only the pending suffix, in bounded batches for long prompts.
         prompt, end = self.decode_start, len(self)
@@ -105,7 +117,13 @@ class _LazySessionState(SessionState):
             if i < len(attention) and attention[i][0] == pos:
                 row = rows[len(positions)]
                 for page, mass in attention[i][1].items():
-                    row[int(page)] = mass
+                    page = int(page)
+                    if 0 <= page < len(row):
+                        row[page] = mass
+                    elif mass != 0:
+                        # An invalid page must not wrap around or index past the batch.
+                        row.fill(np.nan)
+                        break
                 positions.append(pos)
         self._signals.ingest_page_mass(self, positions, rows[:len(positions)])
 
@@ -115,9 +133,115 @@ class _LazySessionState(SessionState):
 
 
 class _Signals(SignalProcessor):
-    def __init__(self, registry, probability):
+    def __init__(self, registry, probability, executor):
         super().__init__(registry)
         self.probability = probability
+        # Policies declare the masses that flip a decision and can adapt them during a turn.
+        self.thresholds = executor.attention_thresholds
+
+    @staticmethod
+    def _use_sparse(state, span=None) -> bool:
+        if not isinstance(state, _LazySessionState) or state._flushing:
+            return False
+        # Once a reader materializes rows, continue from that prefix. Replaying
+        # sparse evidence could resurrect rows discarded by compact().
+        if state._materialized_upto != state.decode_start or len(state) == state.decode_start:
+            return False
+        if span is not None and span.start < state._compact_upto:
+            return False
+        # BigRabbit's transport supplies one slot per token. A shifted slot
+        # is missing to _load_rows, even if its position exists elsewhere.
+        attention = state._evidence.attention
+        count = len(state) - state.decode_start
+        if len(attention) < count:
+            return False
+        for i in range(state._aligned_rows, len(attention)):
+            if attention[i][0] != state.decode_start + i:
+                return False
+        state._aligned_rows = len(attention)
+        return True
+
+    def has_attention_rows(self, state, span):
+        if self._use_sparse(state, span):
+            result = state._sparse.has_attention_rows(state, state._evidence.attention, span)
+            if result is not None:
+                return result
+        return super().has_attention_rows(state, span)
+
+    def span_mass(self, state, span, propagated=True):
+        if self._use_sparse(state, span):
+            ok, mass = state._sparse.span_mass(state, state._evidence.attention, span, propagated=propagated)
+            if ok:
+                return mass
+        return super().span_mass(state, span, propagated=propagated)
+
+    def page_share(self, state, span, pages, propagated=True):
+        if self._use_sparse(state, span):
+            ok, share = state._sparse.page_share(
+                state, state._evidence.attention, span, pages, propagated, thresholds=self.thresholds()
+            )
+            if ok:
+                return share
+            state.flush_attention()
+        return super().page_share(state, span, pages, propagated)
+
+    def action_mass(self, state, span, flagged, top_k=6, pages=None):
+        if self._use_sparse(state, span):
+            universe = self.input_pages(state) if pages is None else pages
+            ok, mass = state._sparse.action_mass(
+                state, state._evidence.attention, span, flagged, top_k, universe, thresholds=self.thresholds()
+            )
+            if ok:
+                return mass
+            # Materialize before the base method calls our span_mass again.
+            state.flush_attention()
+        return super().action_mass(state, span, flagged, top_k, pages)
+
+    def window_masses(self, state, span, flagged, top_k=6, window=16, stride=4):
+        if self._use_sparse(state, span):
+            ok, out = state._sparse.window_masses(
+                state, state._evidence.attention, span, flagged, top_k, window, stride, self.input_pages(state),
+                thresholds=self.thresholds()
+            )
+            if ok:
+                return out
+            state.flush_attention()
+        return super().window_masses(state, span, flagged, top_k=top_k, window=window, stride=stride)
+
+    def windowed_action_mass(self, state, span, flagged, top_k=6, window=16, stride=4, opening=64):
+        if self._use_sparse(state, span):
+            ok, best = state._sparse.windowed_action_mass(
+                state, state._evidence.attention, span, flagged, top_k, window, stride, opening,
+                self.input_pages(state), thresholds=self.thresholds()
+            )
+            if ok:
+                return best
+            state.flush_attention()
+        return super().windowed_action_mass(state, span, flagged, top_k, window, stride, opening)
+
+    def field_masses(self, state, spans, flagged, top_k=6, windowed=False, window=16, stride=4, opening=64):
+        if self._use_sparse(state):
+            if all(self._use_sparse(state, span) for span in spans):
+                ok, masses = state._sparse.field_masses(
+                    state, state._evidence.attention, spans, flagged, top_k, self.input_pages(state),
+                    self.thresholds(), windowed, window, stride, opening
+                )
+                if ok:
+                    return masses
+            # Policies rank pages across fields, so one summation order must cover them all.
+            state.flush_attention()
+        return super().field_masses(state, spans, flagged, top_k, windowed, window, stride, opening)
+
+    def derived_pages(self, state, source_pages, min_share=0.2, roles=(Role.REASONING,)):
+        if self._use_sparse(state):
+            source_pages, roles = tuple(source_pages), tuple(roles)
+            ok, pages = state._sparse.derived_pages(
+                state, state._evidence.attention, source_pages, min_share=min_share, roles=roles
+            )
+            if ok:
+                return pages
+            state.flush_attention()
+        return super().derived_pages(state, source_pages, min_share=min_share, roles=roles)
 
     def probe_value(self, state, probe, span):
         value = super().probe_value(state, probe, span)
@@ -139,16 +263,11 @@ class _Review(PolicyContext):
     proposal = None
     review_pages = None
 
-    def ledger(self):
-        # All candidates in this turn share the same immutable prompt.
-        ledgers = self.state._ledgers
-        if self.prompt_len not in ledgers:
-            ledgers[self.prompt_len] = self.executor.ledger(self.state, self.prompt_len)
-        return ledgers[self.prompt_len]
-
-    def review(self, *, pages=None, sink_type=None, blocked_values=(), **kwargs):
+    def review(self, *, pages=None, sink_type=None, **kwargs):
+        # A missing signal can still yield fallback replay pages. Only explicit
+        # attribution from the policy is evidence for the user's review.
         self.review_pages = pages
-        replay = self.replay(pages, sink_type=sink_type, blocked_values=blocked_values)
+        replay = self.replay(pages, sink_type=sink_type)
         self.proposal = replace(replay, kind=ActionKind.REVIEW)
         return self.proposal
 
@@ -162,7 +281,7 @@ class Turn:
         self.executor, self.configs = executor, configs
         self.risks = defaultdict(list)
         self.candidates = defaultdict(list)
-        self.signals = _Signals(registry, probability)
+        self.signals = _Signals(registry, probability, executor)
         self.state = state = _LazySessionState(evidence, self.signals)
         inputs = [(a, b, Role.TOOL_RESPONSE, str(i)) for i, (a, b) in enumerate(evidence.tool_inputs)]
         inputs.extend((a, b, Role(role), "") for a, b, role in evidence.prompt_roles or ())
@@ -220,7 +339,7 @@ class Turn:
         role = Role(role)
         self._ingest(start, end, role, tokens)
         ids = self.state.token_ids[start:end] if tokens is not None else []
-        text = decode(ids) if decode is not None and role in self.executor.roles else None
+        text = decode(ids) if decode is not None and self.executor.handles(role) else None
         if not self.executor.handles(role, text):
             self.state.compact()
             return

@@ -101,9 +101,11 @@ class HookBatch:
     table, handed across the boundary ONCE per hook per step instead of once per
     request. `tensor` is a CPU view of the p2p pool buffer.
 
-    COPY-OUT CONTRACT: `tensor` aliases the transport pool buffer and is
-    valid only for the duration of the on_batch call. A probe that RETAINS any
-    row past on_batch return (keep-last hidden, at_index candidates) MUST
+    COPY-OUT CONTRACT: `tensor` aliases a pooled transport buffer, which is
+    reused only after its last view is gone. A view is safe to read while it is
+    held, but it keeps the whole step's buffer and shares its memory with other
+    readers. A consumer may hold views while it finishes a step. A probe that
+    RETAINS any row in its state (keep-last hidden, at_index candidates) MUST
     `.clone()` that row -- see Probe.on_slice's copy-out contract.
 
     `segments` is an int32 [N,4] CPU tensor, one row per request in `req_ids`
@@ -158,16 +160,17 @@ class Probe(ABC):
         `state` (pooled probes). `state` is a per-(request, probe) dict the
         callback persists across slices and clears on finalize.
 
-        COPY-OUT CONTRACT: `s.tensor` may be a VIEW of a transport buffer that is
-        recycled after this call returns. If you store any row of it into
-        `state`, you MUST `.clone()` that row -- note `.float()` on an
+        COPY-OUT CONTRACT: `s.tensor` may be a VIEW of a pooled transport buffer
+        that other probes read too, and that stays in use while any view of it
+        exists. Do not modify it. If you store any row of it into `state`, you
+        MUST `.clone()` that row, or it keeps the whole step's buffer for as long
+        as the state lives -- note `.float()` on an
         already-float32 tensor is a no-op that returns the SAME storage (still a
         view), and `s.tensor[-1]` / `s.tensor[0]` are index views. Reductions
         (`.sum`/`.mean`) allocate new tensors and are safe. Streaming probes that
-        return a score immediately retain nothing. (The per-slice path clones
-        each slice today; the batch-submit path does not -- the batch
-        tensor aliases the p2p pool buffer -- so the contract is load-bearing
-        there. Cloning one hidden row is cheap and correct on both paths.)
+        return a score immediately retain nothing. (The per-slice path can clone
+        each slice in DMI, see clone_slices; the batch-submit path never does.
+        Cloning one hidden row is cheap and correct on both paths.)
         """
         ...
 

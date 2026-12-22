@@ -7,7 +7,7 @@ import torch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 from transformers import PreTrainedTokenizerFast
 
-from bigrabbit.third_party.safeserve import Role
+from safeserve import Role
 from bigrabbit.tokenizer.qwen4 import Qwen4Encoder
 from bigrabbit.tokenizer.roles import Roles
 from bigrabbit.tokenizer.tokenize import TokenizeManager

@@ -385,6 +385,7 @@ class ModelConfig:
     image_token_id: int | None = None
     mmproj_path: str | None = None
     attention_groups: Tuple[AttentionGroupConfig, ...] = ()
+    preferred_kv_placement: str | None = None
     has_attn_bias: bool = False
     moe_weight_format: str | None = None
     swiglu_limit: float | None = None

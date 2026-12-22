@@ -53,6 +53,7 @@ dependencies = [
     "prompt_toolkit>=3.0,<4",
     "pydantic>=2.9,<3",
     "pyzmq>=27,<28",
+    "safeserve==0.1.1",
     "safetensors>=0.6,<1",
     # floor+ceiling: sglang-kernel 0.4.5 links libtorch symbols only 2.11 has.
     # PyPI's torch 2.11.0 wheel is itself the cu130 build, so plain pip resolves
@@ -75,7 +76,7 @@ Issues = "https://github.com/ProjectDMX/BigRabbit/issues"
 br = "bigrabbit.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=6.0"]
+dev = ["pytest>=6.0", "threadpoolctl>=3.5", "ruff==0.17.3"]
 # Native fused-kernel packages. Without them the runtime falls back to the pure-Triton
 # kernels in bigrabbit.kernel.triton (and the 'triton' attention backend). Install
 # `bigrabbit[accel]` for the full native fast path.

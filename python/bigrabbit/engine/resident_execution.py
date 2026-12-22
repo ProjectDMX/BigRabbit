@@ -136,7 +136,7 @@ class ResidentWaveExecutor:
         if (pending > shape.wave_tokens >= shape.tile_tokens
                 and riders is None and history is not None
                 and self.batches.cache.experts is not None
-                and self.batches.cache.concurrent_host
+                and self.batches.cache.residency is not None
                 and hasattr(engine.model, "store_layer_group_state")
                 and not self._execution.later_state_bytes_per_token):
             loan = WaveLoan(shape.wave_tokens, shape.tile_tokens,
@@ -185,7 +185,7 @@ class ResidentWaveExecutor:
                 self._wave.draft_lengths = lengths
                 self._wave.decode_window = window
             history = getattr(self._engine.attn_backend, "prefill_history", None)
-            if history is not None and self._wave.tile_count > 1 and self.batches.cache.concurrent_host:
+            if history is not None and self._wave.tile_count > 1 and self.batches.cache.residency is not None:
                 readers = list(batch.prefill_reqs)
                 if riders is not None and self._wave.draft_lengths is None:
                     readers.extend(riders.reqs)

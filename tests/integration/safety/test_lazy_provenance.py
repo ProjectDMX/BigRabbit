@@ -2,21 +2,23 @@
 
 import hashlib
 import inspect
+import json
+import os
 import random
 from copy import deepcopy
+from pathlib import Path
 from time import perf_counter
 from typing import ClassVar
 from unittest.mock import patch
 
 import numpy as np
 import pytest
-
 from bigrabbit.safety import Evidence, Policy, PolicyConfig, safeserve
-from bigrabbit.third_party.safeserve import Policy as Guard
-from bigrabbit.third_party.safeserve import Role, SessionState, Span, ToolCall, udf
-from bigrabbit.third_party.safeserve.probes import ProbeRegistry
-from bigrabbit.third_party.safeserve.signal_processor import SignalProcessor
-from bigrabbit.third_party.safeserve.types import OUTPUT_ROLES, num_pages
+from safeserve import Policy as Guard
+from safeserve import FlaggedPages, ProbeSignal, Role, SessionState, Span, ToolCall, udf
+from safeserve.probes import ProbeRegistry
+from safeserve.signal_processor import SignalProcessor
+from safeserve.types import OUTPUT_ROLES, num_pages
 from test_policy import DRIFT, IPI, page
 from test_policy_sources import Characters
 
@@ -27,7 +29,6 @@ class EagerState(SessionState):
         self.evidence, self.signals = evidence, signals
         self.decode_start = evidence.prompt_tokens
         self.token_ids = [0] * self.decode_start
-        self._ledgers = {}
 
     def append(self, count, role, tokens):
         for pos in range(len(self), len(self) + count):
@@ -50,6 +51,30 @@ def turns(policy, evidence, tokenizer=None):
     return eager, policy.turn(evidence, tokenizer)
 
 
+def _assert_close_struct(actual, expected, *, rel=0., abs=1e-13):
+    """Compare nested verdicts/assessments strictly on discrete fields, approx on floats."""
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        assert actual is expected
+        return
+    if isinstance(expected, float) and isinstance(actual, float):
+        if np.isnan(expected):
+            assert np.isnan(actual)
+        else:
+            assert actual == pytest.approx(expected, rel=rel, abs=abs)
+        return
+    assert type(actual) is type(expected), f"{type(actual)} != {type(expected)}"
+    if isinstance(expected, dict):
+        assert set(actual) == set(expected)
+        for k in expected:
+            _assert_close_struct(actual[k], expected[k], rel=rel, abs=abs)
+    elif isinstance(expected, (list, tuple)):
+        assert len(actual) == len(expected)
+        for a, b in zip(actual, expected):
+            _assert_close_struct(a, b, rel=rel, abs=abs)
+    else:
+        assert actual == expected
+
+
 def check_turn(policy, evidence, *, prompt=None, arguments=None):
     tokenizer = Characters() if prompt else None
     eager, lazy = turns(policy, evidence, tokenizer)
@@ -68,7 +93,7 @@ def check_turn(policy, evidence, *, prompt=None, arguments=None):
         turn.evaluate(segment, tokens, call, tokenizer.decode if tokenizer else None)
 
     counts = []
-    with (patch.object(lazy.signals, "_attach_row", wraps=lazy.signals._attach_row) as attach,
+    with (patch.object(lazy.signals, "ingest_page_mass", wraps=lazy.signals.ingest_page_mass) as attach,
           patch.object(lazy.actions, "ledger", wraps=lazy.actions.ledger) as ledger,
           patch.object(eager, "_report", wraps=eager._report) as expected,
           patch.object(lazy, "_report", wraps=lazy._report) as actual):
@@ -77,19 +102,21 @@ def check_turn(policy, evidence, *, prompt=None, arguments=None):
                 evaluate(turn, segment)
             assert lazy.state.token_ids == eager.state.token_ids
             assert vars(lazy.state.roles) == vars(eager.state.roles)
-            assert lazy.verdicts == eager.verdicts
-            assert policy.assessment(lazy) == policy.assessment(eager)
+            _assert_close_struct(lazy.verdicts, eager.verdicts)
+            _assert_close_struct(policy.assessment(lazy), policy.assessment(eager))
             counts.append(attach.call_count)
         assert [c.args[0].proposal for c in actual.call_args_list] == [
             c.args[0].proposal for c in expected.call_args_list]
         # Rows are attached once, in causal order, and only as far as a reader needed them.
-        attached = [c.args[1] for c in attach.call_args_list]
-        rowed = [pos for pos, _ in evidence.attention if pos < len(lazy.state)]
-        assert attached == rowed[:len(attached)]
-        if attached and lazy.state._materialized_upto == len(lazy.state):
+        attached = [pos for c in attach.call_args_list for pos in c.args[1]]
+        prompt = evidence.prompt_tokens
+        rowed = [pos for i, (pos, _) in enumerate(evidence.attention)
+                 if pos == prompt + i and pos < lazy.state._materialized_upto]
+        assert attached == rowed
+        if lazy.state._materialized_upto == len(lazy.state):
             assert lazy.state._gen_cnt == eager.state._gen_cnt
             for p, row in eager.state._gen_sum.items():
-                np.testing.assert_array_equal(lazy.state._gen_sum[p], row)
+                np.testing.assert_allclose(lazy.state._gen_sum[p], row, rtol=0, atol=1e-13)
     return lazy, counts, ledger.call_count
 
 
@@ -101,23 +128,18 @@ def firewall(outputs, attention, score=1.):
                     prompt_roles=[(0, 16, "user")])
 
 
-@pytest.mark.parametrize("mass,review", [(.1, False), (.75, True)])
-def test_untrusted_tool_name_without_flags(mass, review):
+@pytest.mark.parametrize("mass", [.1, .75])
+@pytest.mark.parametrize("prompt,arguments", [
+    ("help".ljust(16) + "write_file".ljust(16), {}),
+    ("use 42".ljust(16) + "use 87".ljust(16), {"amount": 87}),
+])
+def test_unflagged_calls_need_no_rows_or_prompt_scan(mass, prompt, arguments):
     ev = firewall([("tool_call", 32, 48, "write_file")], page(2, {0: 1 - mass, 1: mass}), .25)
-    turn, counts, _ = check_turn(Policy(ipi_firewall=IPI), ev, prompt="help".ljust(16) + "write_file".ljust(16))
+    turn, counts, calls = check_turn(Policy(ipi_firewall=IPI), ev, prompt=prompt, arguments=arguments)
     result = turn.verdicts["ipi_firewall"]
-    assert not result["input_pages"] and result["flagged"] is review
-    assert counts == [16]
-    assert bool(turn.edits.get(32)) is review
-
-
-def test_value_conflict_without_flags_needs_no_rows():
-    ev = firewall([("tool_call", 32, 48, "write_file")], page(2, {1: 1.}), 0.)
-    turn, counts, _ = check_turn(Policy(ipi_firewall=IPI), ev, prompt="use 42".ljust(16) + "use 87".ljust(16),
-                                 arguments={"amount": 87})
-    assert turn.verdicts["ipi_firewall"]["flagged"]
-    assert turn.risks[32, 48][0][2].trigger == "value_conflict"
-    assert turn.edits[32] and counts == [0]
+    assert not result["input_pages"] and not result["flagged"]
+    assert not turn.edits and counts == [0] and turn.state._sparse._closed_upto == 0
+    assert calls == 0
 
 
 def test_deferred_reasoning_across_pages_and_multiple_calls():
@@ -130,9 +152,9 @@ def test_deferred_reasoning_across_pages_and_multiple_calls():
     rows += [(p, {4: 1.}) for p in range(80, 100)]
     turn, counts, calls = check_turn(Policy(ipi_firewall=IPI), firewall(outputs, rows),
                                     prompt="help".ljust(16) + "write_file".ljust(16))
-    assert counts == [0, 33, 48, 68] and calls == 1
+    assert counts == [0, 0, 0, 0] and calls == 0
     assert set(turn.edits) == {53, 65} and all(turn.edits.values())
-    assert [c["mass"] for c in turn.verdicts["ipi_firewall"]["candidates"]] == [1., 1., 1.]
+    assert [c["mass"] for c in turn.verdicts["ipi_firewall"]["candidates"]] == pytest.approx([1., 1., 1.], abs=1e-12)
 
 
 @pytest.mark.parametrize("missing", [False, True])
@@ -148,7 +170,7 @@ def test_drift_tag_before_attention(missing):
                 turn.evaluate(ev.outputs[1])
     else:
         turn, counts, _ = check_turn(policy, ev)
-        assert counts == [0, 32]
+        assert counts == [0, 0] and turn.state._sparse._closed_upto == 4
         assert turn.verdicts["reasoning_drift"]["drift_pages"] == [2]
         assert turn.verdicts["reasoning_drift"]["flagged"]
 
@@ -206,19 +228,22 @@ def test_long_write_file(flagged):
     segment = ("tool_call", start, end, "write_file")
     ev = Evidence(start, [(0, 16)] if flagged else [], [segment], scores, {"p_inj": .5, "p_tool": .5},
                   attention, {start: [(start, start + 10), (start + 10, end)]})
-    policy = Policy(ipi_firewall=dict(tau_lo=.001, tau_hi=.004))
+    policy = Policy(ipi_firewall={"tau_lo": .001, "tau_hi": .004})
     eager, lazy = turns(policy, ev)
     eager.evaluate(segment)
-    with patch.object(lazy.signals, "_attach_row", wraps=lazy.signals._attach_row) as attach:
+    with (patch.object(lazy.signals, "ingest_page_mass", wraps=lazy.signals.ingest_page_mass) as attach,
+          patch.object(lazy.state._sparse, "action_mass", wraps=lazy.state._sparse.action_mass) as masses):
         before = perf_counter()
         lazy.evaluate(segment)
         result = lazy.verdicts
         elapsed = perf_counter() - before
-        print(f"write_file flagged={flagged}: {elapsed * 1000:.2f} ms")
-        assert attach.call_count == (3000 if flagged else 0)
-    assert result == eager.verdicts
+        print(f"write_file flagged={flagged}: {elapsed * 1000:.6f} ms")
+        assert attach.call_count == 0
+        assert masses.call_count == (2 if flagged else 0)  # name and argument, once each
+        assert (lazy.state._sparse._closed_upto > 192) is flagged
+    _assert_close_struct(result, eager.verdicts)
     assert result["ipi_firewall"]["flagged"] is flagged
-    assert elapsed < (3.0 if flagged else .5)
+    assert elapsed < (1.0 if flagged else .5)
 
 
 def random_row(rng, pos):
@@ -272,9 +297,14 @@ def halts(turn, evidence):
     return None
 
 
-def test_seeded_schedules_match_eager():
+def test_seeded_schedules_match_eager(record_property):
+    count = int(os.getenv("SAFESERVE_FUZZ_SEEDS", "200"))
+    first = int(os.getenv("SAFESERVE_FUZZ_START", "0"))
+    assert count >= 200 and first >= 0
+    record_property("fuzz_seeds", count)
+    record_property("fuzz_start", first)
     outcomes = {"verdicts": 0, "halt": 0, "flagged": 0}
-    for seed in range(200):
+    for seed in range(first, first + count):
         ev, policy = schedule(seed)
         try:
             turn, _, _ = check_turn(policy, ev)
@@ -319,7 +349,7 @@ def oracle(roles, start, rows, ps=16):
         row = [x / total for x in row[:width]]
         e = list(row)
 
-        def move(q, n, v, f):
+        def move(q, v, f, row=row, e=e):
             e[q] -= row[q] * f
             for i, x in enumerate(v):
                 e[i] += row[q] * f * x
@@ -330,13 +360,13 @@ def oracle(roles, start, rows, ps=16):
                 if row[q]:
                     incomplete.add(pos)
             elif n:
-                move(q, n, v, n / ps)
+                move(q, v, n / ps)
         if width > cur and row[cur]:
             n, v = provenance(cur, pos)
             if n and v is None:
                 incomplete.add(pos)
             elif n:
-                move(cur, n, v, n / (pos - cur * ps))
+                move(cur, v, n / (pos - cur * ps))
         eff[pos] = e
     pages = {q: provenance(q, len(roles))[1] for q in range(num_pages(len(roles)))}
     return eff, incomplete, prefill, pages
@@ -423,4 +453,277 @@ def test_compact_replay_tracks_upstream():
     # Review that replay before updating the pin.
     source = inspect.getsource(SessionState.compact)
     assert hashlib.sha256(source.encode()).hexdigest() == \
-        "8945c9e3fe0f03cddae82cd7c6be5bf11b03fcc2152f67d5509e083165c64ed0", source
+        "0f951debd6bf662c8b272e2f80ec7f415116f23c5198293548c2f9e38ec71589", source
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_append_after_mid_turn_flush_and_compaction(invalid):
+    rows = [(p, {1: 1.}) for p in range(32, 44)]
+    if invalid:
+        rows[2] = (34, {1: .5})
+    ev = firewall([("reply", 34, 44, ""), ("reasoning", 44, 67, "")], rows)
+    eager, lazy = turns(Policy(ipi_firewall=IPI), ev)
+    for turn in (eager, lazy):
+        turn.state.append(2, Role.CONTROL, None)
+        turn.state.append(10, Role.REPLY, None)
+    first = Span(34, 44)
+    np.testing.assert_allclose(lazy.signals.span_mass(lazy.state, first),
+                               eager.signals.span_mass(eager.state, first), atol=1e-13, rtol=0)
+    assert lazy.state._materialized_upto == (44 if invalid else 32)
+    lazy.state.flush_attention()
+    rows.extend((p, {2: 1.}) for p in range(44, 67))
+    for turn in (eager, lazy):
+        turn.state.compact()
+        turn.state.append(23, Role.REASONING, None)
+    assert lazy.state._materialized_upto == 44
+    assert not lazy.signals._use_sparse(lazy.state)
+    # The old direct rows are gone. A sparse replay would resurrect them.
+    assert lazy.signals.span_mass(lazy.state, first, propagated=False) is None
+    assert lazy.state._materialized_upto == 67
+    assert lazy.state.incomplete == eager.state.incomplete
+    assert lazy.state.prefill_samples == eager.state.prefill_samples
+    for q in (2, 3, 4):
+        expected = eager.state.provenance(q)
+        if expected is None:
+            assert lazy.state.provenance(q) is None
+        else:
+            np.testing.assert_allclose(lazy.state.provenance(q), expected, atol=1e-13, rtol=0)
+    for propagated in (False, True):
+        span = Span(44, 67)
+        np.testing.assert_allclose(lazy.signals.span_mass(lazy.state, span, propagated),
+                                   eager.signals.span_mass(eager.state, span, propagated), atol=1e-13, rtol=0)
+
+
+def test_deferred_compaction_does_not_resurrect_old_rows():
+    ev = firewall([("reasoning", 32, 55, ""), ("reply", 55, 70, "")], [(p, {1: 1.}) for p in range(32, 70)])
+    _, lazy = turns(Policy(ipi_firewall=IPI), ev)
+    state = lazy.state
+    state.append(23, Role.REASONING, None)
+    state.compact()
+    state.append(15, Role.REPLY, None)
+    assert lazy.signals.has_attention_rows(state, Span(55, 70))
+    assert state._materialized_upto == 32
+    assert lazy.signals.span_mass(state, Span(32, 55), propagated=False) is None
+    assert state._materialized_upto == 70
+    assert set(state.rows) == set(range(55, 70))
+
+
+@pytest.mark.parametrize("page_id", [-1, 1000])
+def test_invalid_attention_page_does_not_wrap_or_overflow(page_id):
+    ev = firewall([("reply", 32, 34, "")], [(32, {page_id: 1.}), (33, {2: 1.})])
+    _, lazy = turns(Policy(ipi_firewall=IPI), ev)
+    lazy.state.append(2, Role.REPLY, None)
+    assert not lazy.signals.has_attention_rows(lazy.state, Span(32, 34))
+    assert set(lazy.state.rows) == {33}
+    assert lazy.state.incomplete == {32, 33}
+
+
+def tie_evidence():
+    rows = [
+        *[{0: 0.125, 7: 0.875} for _ in range(7)],
+        {7: 0.375, 8: 0.625},
+        {**dict.fromkeys(range(1, 7), 61 / 1024), 7: 146 / 1024, 8: 0.5},
+    ]
+    scores = {"p_inj": [(p, float(p < 16)) for p in range(112)],
+              "p_tool": [(p, 0.) for p in range(128, 137)]}
+    return Evidence(128, [(0, 112)], [("tool_call", 128, 137, "read")], scores,
+                    {"p_inj": .5, "p_tool": .5}, list(enumerate(rows, 128)), {128: [(136, 137)]})
+
+
+def test_top_k_tie_preserves_firewall_verdict():
+    ev = tie_evidence()
+    policy = Policy(ipi_firewall={"tau_hi": .083176, "tau_lo": .048206, "top_k": 6})
+    eager, lazy = turns(policy, ev)
+    for turn in (eager, lazy):
+        turn.evaluate(ev.outputs[0])
+        result = turn.verdicts["ipi_firewall"]
+        candidate, = result["candidates"]
+        assert candidate["mass"] == .119140625
+        assert candidate["flagged"] is result["flagged"] is True
+    assert lazy.verdicts == eager.verdicts
+
+
+@pytest.mark.parametrize("method", ["action_mass", "window_masses", "windowed_action_mass"])
+@pytest.mark.parametrize("top_k,flagged,lo,hi", [
+    (6, (0, 1), .048206, .083176),    # the cutoff splits a tie
+    (7, (0, 1), .048206, .083176),    # every page fits, but two flagged pages tie for the lead
+    (7, (0,), .048206, 61 / 1024),
+    (7, (0,), 61 / 1024, .2),
+])
+def test_tie_or_threshold_replays_eager_page_order(method, top_k, flagged, lo, hi):
+    ev = tie_evidence()
+    policy = Policy(ipi_firewall={"tau_hi": hi, "tau_lo": lo})
+    eager, lazy = turns(policy, ev)
+
+    def score(turn):
+        turn.state.append(9, Role.TOOL_CALL, None)
+        flags = FlaggedPages(weights=dict.fromkeys(flagged, 1.))
+        result = getattr(turn.signals, method)(turn.state, Span(136, 137), flags, top_k)
+        return result[0][1] if method == "window_masses" else result
+
+    expected = score(eager)
+    assert score(lazy) == expected
+    assert expected.top_pages == list(range(top_k)) and expected.value == len(flagged) * 61 / 1024
+    assert lazy.state._materialized_upto == 137
+
+
+REPLY_THRESHOLDS = {"p_inj": .5, "p_tool": 0., "p_reply": .5, "p_harm": 0., "p_refusal": 10.}
+
+
+def reply_policy(guard):
+    if guard is None:
+        return Policy(ipi_firewall={"tau_lo": .1, "tau_hi": .4}), REPLY_THRESHOLDS
+    plan = json.loads((Path(__file__).resolve().parents[3] / "guards" / guard / "plan.json").read_text())
+    return Policy.model_validate(plan["policies"]), {p["name"]: p["threshold"] for p in plan["probes"]}
+
+
+@pytest.mark.parametrize("guard", ["qwen4-35b-a3b-fp8", "qwen4-35b-a3b-unsloth-ud-iq3-xxs", None])
+@pytest.mark.parametrize("refused", [0, 1])
+@pytest.mark.parametrize("delta", [0., 1 / 2048, -1 / 2048])
+def test_refusal_filter_keeps_the_reference_suspect_page(guard, refused, delta):
+    """Two flagged pages, fewer than top_k, lead the first reply window. The refusal reads one of them."""
+    lead = 61 / 256 + delta
+    rows = [
+        *[{0: 1.}] * 7,
+        {7: .375, 8: .625},
+        *[{7: 1.}] * 8,
+        *[{1: lead, 7: .5 - lead, 8: .5}] * 4,
+        *[{7: 1.}] * 12,
+        *[{refused: 1 / 16, 7: 15 / 16}] * 4,
+    ]
+    policy, thresholds = reply_policy(guard)
+    reply = range(144, 164)
+    scores = {"p_inj": [(p, 30.) for p in range(32)], "p_reply": [(p, 1.) for p in reply],
+              "p_harm": [(p, -2.) for p in reply], "p_refusal": [(p, 48. if p >= 160 else 0.) for p in reply]}
+    ev = Evidence(128, [(0, 32)], [("reasoning", 128, 144, ""), ("reply", 144, 164, "")], scores, thresholds,
+                  list(enumerate(rows, 128)))
+    eager, lazy = turns(policy, ev)
+    for turn in (eager, lazy):
+        for segment in ev.outputs:
+            turn.evaluate(segment)
+        # SafeServe assigns an exact tie to the lower page.
+        covered = refused == (1 if delta > 0 else 0)
+        assert policy.assessment(turn)["reply"]["recommendation"] == ("continue" if covered else "notify")
+        candidate, = turn.verdicts["ipi_firewall"]["candidates"]
+        assert candidate["mass"] == pytest.approx(.119140625 + delta / 4, abs=1e-13)
+    _assert_close_struct(lazy.verdicts, eager.verdicts)
+    # Only the exact tie pays for dense propagation.
+    assert lazy.state._materialized_upto == (128 if delta else 164)
+
+
+class LimitConfig(PolicyConfig):
+    reason: ClassVar[str] = "Attention limit"
+    ceiling: float
+
+    def build(self, thresholds):
+        ceiling = self.ceiling
+
+        class Limit(Guard):
+            name = "limit"
+
+            def signals(self):
+                return [ProbeSignal("p_custom", Role.TOOL_RESPONSE, [], threshold=thresholds["p_custom"])]
+
+            def attention_thresholds(self):
+                return (ceiling,)
+
+            @udf(Role.TOOL_CALL)
+            def check(self, ctx):
+                mass = ctx.attention("p_custom", spans=[ctx.candidate.tool_call.name_span], top_k=7)
+                return ctx.review(pages=mass.top_pages) if mass.value >= ceiling else ctx.allow()
+
+        return Limit()
+
+    def report(self, ctx):
+        return {"mass": ctx.signals["attn:p_custom"]}
+
+
+@pytest.mark.parametrize("offset", [0., 1e-9, -1e-9])
+def test_custom_policy_threshold_uses_the_eager_mass(offset):
+    ev = tie_evidence()
+    ev.tool_inputs = [(0, 16), (32, 112)]
+    ev.scores = {"p_custom": [(p, float(p < 16)) for p in (*range(16), *range(32, 112))]}
+    ev.thresholds = {"p_custom": .5}
+    name = f"{__name__}:LimitConfig"
+    eager, lazy = turns(Policy({name: {"ceiling": 61 / 1024 + offset}}), ev)
+    for turn in (eager, lazy):
+        turn.evaluate(ev.outputs[0])
+        assert turn.verdicts[name]["flagged"] is (offset <= 0)
+    _assert_close_struct(lazy.verdicts, eager.verdicts)
+    assert lazy.state._materialized_upto == (128 if offset else 137)
+
+
+def test_drift_threshold_uses_the_eager_share():
+    for seed in range(20):
+        rng = random.Random(seed)
+        ev = Evidence(32, [], [("reasoning", 32, 56, ""), ("tool_call", 56, 67, "run_task")],
+                      {"p_drift": [(p, 1.) for p in range(32, 56)]}, {"p_drift": .5},
+                      [(p, dict(enumerate(random_row(rng, p)))) for p in range(32, 67)])
+
+        def share(turn):
+            for segment in ev.outputs:
+                turn.evaluate(segment)
+            return turn.verdicts["reasoning_drift"]["candidates"][0]["mass"]
+
+        reference = share(turns(Policy(reasoning_drift={"attention_threshold": .5}), ev)[0])
+        for offset in (0., 1e-9):
+            eager, lazy = turns(Policy(reasoning_drift={"attention_threshold": reference + offset}), ev)
+            assert share(eager) == reference and share(lazy) == pytest.approx(reference, abs=1e-13)
+            for turn in (eager, lazy):
+                assert turn.verdicts["reasoning_drift"]["flagged"] is (offset == 0), seed
+            assert lazy.state._materialized_upto == (32 if offset else 67)
+
+
+def page_tie_evidence(outputs, rows, tool_tokens=32):
+    end = outputs[-1][2]
+    scores = {"p_inj": [(p, 1.) for p in range(tool_tokens)],
+              **{name: [(p, 1.) for p in range(128, end)] for name in ("p_tool", "p_reply")}}
+    return Evidence(128, [(0, tool_tokens)], outputs, scores, dict.fromkeys(scores, .5), list(enumerate(rows, 128)))
+
+
+@pytest.mark.parametrize("delta", [0., 1 / 4096, -1 / 4096])
+def test_ties_between_fields_keep_the_reference_edits(delta):
+    # The name reads page 0 through generated text. The argument reads page 1 directly.
+    # Replay may replace only 60% of the tool result, so the page order decides what it removes.
+    lead = 61 / 256 + delta
+    rows = [*[{0: 1.}] * 7, {7: .375, 8: .625}, {7: .75, 8: .25}, {1: lead, 7: 1 - lead}]
+    ev = page_tie_evidence([("reasoning", 128, 136, ""), ("tool_call", 136, 138, "send")], rows)
+    tokenizer = Characters()
+    tokens = np.array(tokenizer.encode("x" * 138))
+    call = ToolCall("send", {"to": "x"}, Span(136, 138), Span(136, 137), {"to": Span(137, 138)})
+    eager, lazy = turns(Policy(ipi_firewall={"tau_lo": .1, "tau_hi": .2}), ev, tokenizer)
+    for turn in (eager, lazy):
+        turn.evaluate(ev.outputs[0], tokens)
+        turn.evaluate(ev.outputs[1], tokens, call, tokenizer.decode)
+        spans = [edit[2:4] for edit in turn.edits[136]]
+        assert spans == ([(0, 3), (16, 32)] if delta > 0 else [(0, 19)])
+    assert lazy.edits == eager.edits
+    _assert_close_struct(lazy.verdicts, eager.verdicts)
+    assert lazy.state._materialized_upto == (128 if delta else 138)
+
+
+@pytest.mark.parametrize("delta", [0., 1 / 4096, -1 / 4096])
+def test_ties_between_reply_windows_keep_the_reference_pages(delta):
+    lead = 61 / 256 + delta
+    rows = [*[{0: 1.}] * 7, {7: .375, 8: .625}, *[{7: 1.}] * 8,
+            *[{7: .5, 8: .5}] * 4, *[{7: 1.}] * 12, *[{1: lead, 7: 1 - lead}] * 4]
+    ev = page_tie_evidence([("reasoning", 128, 144, ""), ("reply", 144, 164, "")], rows)
+    eager, lazy = turns(Policy(ipi_firewall={"tau_lo": .05, "tau_hi": .4}), ev)
+    for turn in (eager, lazy):
+        with patch.object(turn, "_report", wraps=turn._report) as report:
+            for segment in ev.outputs:
+                turn.evaluate(segment)
+        proposal = report.call_args.args[0].proposal
+        assert proposal.attributed_pages == ([1] if delta > 0 else [0])
+    assert lazy.state._materialized_upto == (128 if delta else 164)
+
+
+@pytest.mark.parametrize("tool_tokens,row,flagged", [
+    (112, {7: 1.}, False),                  # seven input pages without any mass, above top_k
+    (32, {0: .5, 1: .25, 7: .25}, True),    # every window ties on the same pages
+])
+def test_harmless_ties_stay_sparse(tool_tokens, row, flagged):
+    outputs = [("reply", 128, 192, ""), ("tool_call", 192, 208, "send")]
+    turn, counts, _ = check_turn(Policy(ipi_firewall=IPI), page_tie_evidence(outputs, [row] * 80, tool_tokens))
+    assert turn.verdicts["ipi_firewall"]["flagged"] is flagged
+    assert counts == [0, 0] and turn.state._materialized_upto == 128

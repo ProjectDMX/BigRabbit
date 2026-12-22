@@ -10,8 +10,8 @@ from bigrabbit.third_party.miso.declarations import MonitorDeclaration, Steps
 from bigrabbit.third_party.miso.inline_heads import affine_program
 from bigrabbit.third_party.miso.policy_bank.bigrabbit_guard import SpanMeanLinearProbe
 from bigrabbit.third_party.miso.probes import LinearProbe, Probe as Program
-from bigrabbit.third_party.safeserve import LinearHead
-from bigrabbit.third_party.safeserve.probes import pool_scores
+from safeserve import LinearHead
+from safeserve.probes import pool_scores
 
 if TYPE_CHECKING:
     from .config import ProbeSpec

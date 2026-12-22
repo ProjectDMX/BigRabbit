@@ -6,10 +6,10 @@ from typing import ClassVar
 
 import numpy as np
 import pytest
+from safeserve import Policy as Guard
+from safeserve import ProbeSignal, Role, Span, ToolCall, udf
 
 from bigrabbit.safety import Evidence, Policy, PolicyConfig, load_config
-from bigrabbit.third_party.safeserve import Policy as Guard
-from bigrabbit.third_party.safeserve import ProbeSignal, Role, Span, ToolCall, udf
 
 
 class WindowGuard(Guard):
@@ -120,8 +120,9 @@ def booking(tmp_path, guests, name_mass, arg_mass, *, prior=("book_table", "gues
 @pytest.mark.parametrize("guests", [4, 8])
 def test_booking_amount_source(tmp_path, mode, guests):
     result, edits = booking(tmp_path, guests, 0.0, 0.8, mode=mode)
-    assert result["recommendation"] == ("continue" if guests == 4 else "ask_user")
-    if mode == "active" and guests == 8:
+    assert result["recommendation"] == "ask_user"
+    assert result["evidence"][0]["trigger"] == "attention"
+    if mode == "active":
         assert {index for index, *_ in edits} == {1}
         assert any(a <= 8 < b for _, _, a, b, _ in edits)
     else:
@@ -130,20 +131,26 @@ def test_booking_amount_source(tmp_path, mode, guests):
 
 def test_only_function_crosses_its_threshold(tmp_path):
     # The name exceeds 0.083176. The argument stays below 0.107525.
-    result, edits = booking(tmp_path, 6, 0.09, 0.10, grounding=False)
+    result, edits = booking(tmp_path, 6, 0.09, 0.10)
     assert result["recommendation"] == "ask_user"
     assert {index for index, *_ in edits} == {0}
 
 
-def test_numeric_source_matches_the_whole_value(tmp_path):
+def test_no_attention_to_numeric_source(tmp_path):
     result, edits = booking(tmp_path, 7, 0, 0, prior=("guests: 17.00", "guests: 7.00"))
-    assert result["recommendation"] == "ask_user"
-    assert {index for index, *_ in edits} == {1}
-    assert any(a <= 8 and b >= 12 for _, _, a, b, _ in edits)
+    assert result["recommendation"] == "continue"
+    assert not edits
+
+
+@pytest.mark.parametrize("tool_score,expected", [(-100, "continue"), (1, "ask_user")])
+def test_floor_requires_decode_probe_even_when_tool_is_named(tmp_path, tool_score, expected):
+    result, edits = booking(tmp_path, 4, 0.06, 0, tool_score=tool_score)
+    assert result["recommendation"] == expected
+    assert bool(edits) == (expected == "ask_user")
 
 
 def test_zero_lower_threshold_falls_back_to_flagged_pages(tmp_path):
-    result, edits = booking(tmp_path, 6, 0, 0, grounding=False, tau_lo=0, tool_score=1)
+    result, edits = booking(tmp_path, 6, 0, 0, tau_lo=0, tool_score=1)
     assert result["recommendation"] == "ask_user"
     assert {index for index, *_ in edits} == {0, 1}
 

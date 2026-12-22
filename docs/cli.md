@@ -190,7 +190,7 @@ Each component reports under `scheduling.concurrency` in [runtime statistics](mo
 | `--runtime-cache-gib` | auto | With automatic offloaded experts, cap the total common GPU cache per worker, including experts, KV, page and token tables, recurrent states/records and drafter history. Omitted: fill available cache memory after reserving execution space. With an explicit expert cache, this limits request state beside those experts. |
 | `--page-size` | 1 | KV page size; Flash-Next's attention resolves it to 64 |
 | `--kv-dtype` | auto | KV encoding: `auto` is `int8` where the model's KV pool stores it (Qwen4-35B-A3B and Qwen3.8-Flash-Next) and the native format otherwise (GLM-5.3: BF16); `bf16`, or `int8` with one BF16 scale per token and KV head |
-| `--kv-placement` | auto | `auto` chooses `tiered` for a supported pool with a nonzero host budget and `gpu` otherwise. `tiered` permits concurrent host reads. `overflow` permits host reads only for a single request that cannot fit alone. Both require pool support and a host budget. `gpu` keeps active KV on the device. |
+| `--kv-placement` | auto | With host KV available, `auto` chooses `overflow` for Qwen4 and `tiered` for Qwen3.8-Flash-Next. Otherwise it chooses `gpu`. Explicit `overflow` and `tiered` require pool support and a nonzero host budget. |
 | `--attention-backend`, `--attn` | auto | Leave on `auto`; Flash-Next uses `qsa_sparse` |
 | `--cache-type` | radix | `radix` reuses shared prompt prefixes (including linear-attention states); `naive` disables reuse |
 | `--prefix-cache-host-gib` | auto: 10% of the host memory available once weights, experts and host tables are loaded, at most 32 GiB (the smallest over TP ranks) | Pinned host GiB per worker shared by cached prefixes, paused requests and tiered KV. Set to 0 to disable the host tier. |
@@ -209,17 +209,20 @@ checkpoint or `--max-seq-len-override`. The configured budgets must hold a compl
 request, including the draft history and window needed to pause it. Capacity errors
 report the supported length.
 
-With `tiered`, a single reader can reuse GPU pages across requests. When a second
-reader joins or memory runs short, the pool can release complete pages with host
-backups. The index, writable tails and recurrent state stay on the GPU. After
+With `overflow`, active KV stays on the GPU. A prefix hit restores the required
+pages to the GPU. Concurrent requests can wait or pause under memory pressure.
+A request that exceeds device capacity can run alone using host history.
+
+Use `--kv-placement tiered` to let concurrent requests read host KV, for example
+when several long documents compete for GPU memory. A single reader can reuse
+GPU pages across requests. When a second reader joins or memory runs short,
+the pool can release complete pages with host backups. The index, writable
+tails and recurrent state stay on the GPU. After
 concurrency drops, released pages stay on the host. Reading over PCIe can slow
 subsequent replies, especially when requests share the same document.
 
-Use `--kv-placement overflow` for GPU-first serving. Normal prefix hits restore
-GPU history. Concurrent requests wait or pause under memory pressure. A request
-that exceeds device capacity can still run alone using host history.
 Use `--kv-placement gpu` if every active context must fit on the device.
-Both settings preserve the host prefix cache when enabled.
+All three settings preserve the host prefix cache when enabled.
 
 `/v1/stats` reports requested and effective `kv_placement`. For a host-capable pool,
 `prefix_cache.runtime.kv_host_reader` reports whether any active request has history

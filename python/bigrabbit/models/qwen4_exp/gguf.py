@@ -115,8 +115,9 @@ def parse_gguf_config(shim: GgufConfigShim) -> ModelConfig:
                               vision_config=vision, image_token_id=getattr(shim, "image_token_id", None),
                               mmproj_path=shim.mmproj_path)
     config = parse_config(hf_like, expert_quant="gguf")
-    # the packed projections are swapped to ggml modules of the file's types (Qwen4ExpGGUFForCausalLM)
-    return replace(config, dense_quant="gguf", lm_head_quant="gguf",
+    # Both families use qwen4exp in GGUF. The pre-tokenizer identifies the variant.
+    placement = "overflow" if md.get("tokenizer.ggml.pre") == "qwen4" else config.preferred_kv_placement
+    return replace(config, preferred_kv_placement=placement, dense_quant="gguf", lm_head_quant="gguf",
                    qwen4_args=replace(config.qwen4_args, gguf_path=path, gdn_out_heads_tiled=True,
                                       moe_tp_sum_dtype=torch.float32))
 
