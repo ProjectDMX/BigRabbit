@@ -61,3 +61,17 @@ checkpoint, `BIGRABBIT_TEST_FLASH_MODEL` to the first Flash-Next GGUF shard and
 `BIGRABBIT_TEST_QWEN4_GGUF` to the first Qwen4 GGUF shard. Set
 `BIGRABBIT_TEST_WAVE_CORPUS_DIR` to a directory containing `code.txt`, `en.txt`
 and `zh.txt` for the Wave corpus cases. Keep machine-specific paths in your shell.
+
+## Safety under concurrent load
+
+`integration/safety/test_commit_throughput.py` guards the CPU cost of a 24-request
+Safety commit in the ordinary suite. To measure a real server, compare one without
+Safety against monitor and active mode on an idle GPU. The command fails when the
+engine's decode rate falls below `--min-ratio` (0.90) of Safety off at any concurrency.
+Options for `br serve` go after `--`.
+
+```bash
+PYTHONPATH=python python -m scripts.safety_throughput --gpu 0 --concurrency 8 16 24 \
+  --model /models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
+  --guard guards/qwen4-35b-a3b-unsloth-ud-q4-k-xl --out throughput.json
+```
