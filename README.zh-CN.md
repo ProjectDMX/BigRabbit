@@ -62,10 +62,10 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/zh-CN/serving-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/zh-CN/serving.svg">
-  <img src="assets/readme/zh-CN/serving-mobile.png" width="100%" alt="单张 RTX 5090 并发输出速度（tok/s）。Qwen4 Q4 上大白兔 1,708、FreeToken 836、Strata 872。Flash-Next IQ2 上大白兔 518、FreeToken 273、Strata 369。">
+  <img src="assets/readme/zh-CN/serving-mobile.png" width="100%" alt="单张 RTX 5090 的并发吞吐量 (tok/s) · Qwen4-35B-A3B UD-Q4_K_XL — 大白兔 2,048, FreeToken 836, Strata 872 · Flash-Next 125B UD-IQ2_XS — 大白兔 522, FreeToken 273, Strata 377.">
 </picture>
 
-<sub>RTX 5090 · 大白兔与 Strata 上下文上限 256K · FreeToken 32K · [数据与复现](docs/zh-CN/performance.md#并发吞吐)</sub>
+<sub>RTX 5090 · tok/s · 大白兔 Q4 固定 32 路，单次 5 分钟<br>上下文上限 · 大白兔与 Strata 256K · FreeToken 32K · [数据与复现](docs/zh-CN/performance.md#并发吞吐)</sub>
 
 [性能测试 →](docs/zh-CN/performance.md) · [智能体工作负载](docs/zh-CN/performance.md#智能体工作负载) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
 
@@ -75,8 +75,10 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/zh-CN/single-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/zh-CN/single.svg">
-  <img src="assets/readme/zh-CN/single-mobile.png" width="100%" alt="单请求吞吐量（tok/s）。橙色为解码，蓝色为 8K 预填。各组依次为 Qwen4 Q4、Q8、BF16，Flash-Next IQ2、IQ3、IQ4。RTX 4090 解码 293.6、177.9、86.3、109.8、103.2、89.7，预填 6773、5729、3049、2984、3087、2922。RTX 5090 解码 449.0、307.1、136.4、178.5、160.3、130.2，预填 9236、7330、5308、3894、3874、3905。">
+  <img src="assets/readme/zh-CN/single-mobile.png" width="100%" alt="单请求吞吐量（tok/s）。橙色为独立解码，蓝色为 8K 预填。各组依次为 Qwen4 Q4、Q8、BF16，Flash-Next IQ2、IQ3、IQ4。RTX 4090 解码 260.5、166.8、63.7、118.0、108.4、93.5，预填 6176、5641、3164、3254、3330、3303。RTX 5090 解码 419.1、316.8、99.9、191.3、168.7、140.8，预填 9642、7896、5449、4307、4309、4073。">
 </picture>
+
+<sub>LongBench LCC · 每组 10 条 8K 输入 · [预填与解码口径](docs/zh-CN/performance.md#单请求)</sub>
 
 </details>
 
