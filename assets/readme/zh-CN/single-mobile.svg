@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 350 494" role="img" aria-labelledby="title desc">
   <title id="title">单请求预填与解码</title>
-  <desc id="desc">单请求吞吐量（tok/s）。橙色为解码，蓝色为 8K 预填。各组依次为 Qwen4 Q4、Q8、BF16，Flash-Next IQ2、IQ3、IQ4。RTX 4090 解码 293.6、177.9、86.3、109.8、103.2、89.7，预填 6773、5729、3049、2984、3087、2922。RTX 5090 解码 449.0、307.1、136.4、178.5、160.3、130.2，预填 9236、7330、5308、3894、3874、3905。</desc>
+  <desc id="desc">单请求吞吐量（tok/s）。橙色为独立解码，蓝色为 8K 预填。各组依次为 Qwen4 Q4、Q8、BF16，Flash-Next IQ2、IQ3、IQ4。RTX 4090 解码 260.5、166.8、63.7、118.0、108.4、93.5，预填 6176、5641、3164、3254、3330、3303。RTX 5090 解码 419.1、316.8、99.9、191.3、168.7、140.8，预填 9642、7896、5449、4307、4309、4073。</desc>
   <style>
     svg { --ink:#1c2a3d; --sub:#4d6175; --line:#e0e7ee; --accent:#ee6638; --amber:#ae3e19; --navy:#487a9d; --blue:#2c6187; --base:#c2cfdc }
     @media(prefers-color-scheme:dark) {
@@ -42,23 +42,23 @@
   <path class="rule" d="M28 72.0 h291"/>
   <text x="22" y="76.0" class="axisD" text-anchor="end">500</text>
   <text x="325" y="76.0" class="axisP" text-anchor="start">10k</text>
-  <path fill="var(--accent)" d="M34.92 208v-77.859q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M52.92 208v-90.109q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M34.92 208v-68.849q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M52.92 208v-81.997q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="51.41666666666667" y="226" class="num" text-anchor="middle">Q4</text>
-  <path fill="var(--accent)" d="M81.75 208v-46.389q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M99.75 208v-75.920q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M81.75 208v-43.375q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M99.75 208v-74.714q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="98.25" y="226" class="num" text-anchor="middle">Q8</text>
-  <path fill="var(--accent)" d="M128.58 208v-21.474q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M146.58 208v-39.466q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M128.58 208v-15.321q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M146.58 208v-41.026q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="145.08333333333334" y="226" class="num" text-anchor="middle">BF16</text>
-  <path fill="var(--accent)" d="M185.42 208v-27.866q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M203.42 208v-38.578q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M185.42 208v-30.103q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M203.42 208v-42.255q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="201.91666666666669" y="226" class="num" text-anchor="middle">IQ2</text>
-  <path fill="var(--accent)" d="M232.25 208v-26.070q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M250.25 208v-39.979q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M232.25 208v-27.475q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M250.25 208v-43.287q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="248.75" y="226" class="num" text-anchor="middle">IQ3</text>
-  <path fill="var(--accent)" d="M279.08 208v-22.398q0 -2 2 -2h11q2 0 2 2V208Z"/>
-  <path fill="var(--navy)" d="M297.08 208v-37.737q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--accent)" d="M279.08 208v-23.429q0 -2 2 -2h11q2 0 2 2V208Z"/>
+  <path fill="var(--navy)" d="M297.08 208v-42.923q0 -2 2 -2h11q2 0 2 2V208Z"/>
   <text x="295.58333333333337" y="226" class="num" text-anchor="middle">IQ4</text>
   <path class="rule" d="M32.0 234 h132.5"/>
   <text x="98.25" y="253" class="model" text-anchor="middle">Qwen4-35B-A3B</text>
@@ -85,23 +85,23 @@
   <path class="rule" d="M28 304.0 h291"/>
   <text x="22" y="308.0" class="axisD" text-anchor="end">500</text>
   <text x="325" y="308.0" class="axisP" text-anchor="start">10k</text>
-  <path fill="var(--accent)" d="M34.92 440v-120.128q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M52.92 440v-123.611q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M34.92 440v-111.988q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M52.92 440v-129.132q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="51.41666666666667" y="458" class="num" text-anchor="middle">Q4</text>
-  <path fill="var(--accent)" d="M81.75 440v-81.531q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M99.75 440v-97.692q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M81.75 440v-84.179q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M99.75 440v-105.388q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="98.25" y="458" class="num" text-anchor="middle">Q8</text>
-  <path fill="var(--accent)" d="M128.58 440v-35.101q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M146.58 440v-70.186q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M128.58 440v-25.179q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M146.58 440v-72.104q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="145.08333333333334" y="458" class="num" text-anchor="middle">BF16</text>
-  <path fill="var(--accent)" d="M185.42 440v-46.552q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M203.42 440v-50.962q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M185.42 440v-50.028q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M203.42 440v-56.577q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="201.91666666666669" y="458" class="num" text-anchor="middle">IQ2</text>
-  <path fill="var(--accent)" d="M232.25 440v-41.602q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M250.25 440v-50.683q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M232.25 440v-43.897q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M250.25 440v-56.607q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="248.75" y="458" class="num" text-anchor="middle">IQ3</text>
-  <path fill="var(--accent)" d="M279.08 440v-33.414q0 -2 2 -2h11q2 0 2 2V440Z"/>
-  <path fill="var(--navy)" d="M297.08 440v-51.113q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--accent)" d="M279.08 440v-36.304q0 -2 2 -2h11q2 0 2 2V440Z"/>
+  <path fill="var(--navy)" d="M297.08 440v-53.387q0 -2 2 -2h11q2 0 2 2V440Z"/>
   <text x="295.58333333333337" y="458" class="num" text-anchor="middle">IQ4</text>
   <path class="rule" d="M32.0 466 h132.5"/>
   <text x="98.25" y="485" class="model" text-anchor="middle">Qwen4-35B-A3B</text>

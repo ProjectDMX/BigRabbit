@@ -1,13 +1,13 @@
 model,format,gpu,commit,backend,mtp_steps,workload,sample,decode_tokens,decode_seconds,decode_tok_s
-Qwen4-35B-A3B,UD-Q4_K_XL,RTX 4090,42c112fb,offload,3,count,8 prompts,2040,6.9485928,293.6
-Qwen4-35B-A3B,UD-Q4_K_XL,RTX 5090,9db822f9,offload,5,code-1k,2 prompts,1022,2.2764081,449.0
-Qwen4-35B-A3B,Q8_0,RTX 4090,9db822f9,hybrid,4,GPQA Diamond + math,300 seconds,48855,274.5466822,177.9
-Qwen4-35B-A3B,Q8_0,RTX 5090,9db822f9,offload,4,GPQA Diamond + math,300 seconds,85727,279.1257735,307.1
-Qwen4-35B-A3B,HF BF16,RTX 4090,9db822f9,hybrid,3,GPQA Diamond + math,600 seconds,46515,538.8497579,86.3
-Qwen4-35B-A3B,HF BF16,RTX 5090,9db822f9,auto,4,GPQA Diamond + math,150 seconds,17979,131.8577594,136.4
-Flash-Next 125B,UD-IQ2_XS,RTX 4090,42c112fb,auto,2,GPQA Diamond + math,360 seconds,37837,344.4735700,109.8
-Flash-Next 125B,UD-IQ2_XS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,300 seconds,50010,280.2059857,178.5
-Flash-Next 125B,UD-IQ3_XXS,RTX 4090,42c112fb,auto,2,GPQA Diamond + math,360 seconds,35578,344.9090628,103.2
-Flash-Next 125B,UD-IQ3_XXS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,360 seconds,53991,336.8829071,160.3
-Flash-Next 125B,UD-IQ4_XS,RTX 4090,42c112fb,auto,4,GPQA Diamond + math,180 seconds,14986,167.1373062,89.7
-Flash-Next 125B,UD-IQ4_XS,RTX 5090,42c112fb,offload,3,GPQA Diamond + math,150 seconds,17807,136.7987427,130.2
+Qwen4-35B-A3B,UD-Q4_K_XL,RTX 4090,d480e50b,hybrid,5,code-8k,10 prompts,9730,37.3547076,260.5
+Qwen4-35B-A3B,UD-Q4_K_XL,RTX 5090,d480e50b,offload,5,code-8k,10 prompts,9303,22.1989075,419.1
+Qwen4-35B-A3B,Q8_0,RTX 4090,d480e50b,hybrid,4,code-8k,10 prompts,9565,57.3374509,166.8
+Qwen4-35B-A3B,Q8_0,RTX 5090,d480e50b,offload,4,code-8k,10 prompts,9454,29.8389027,316.8
+Qwen4-35B-A3B,HF BF16,RTX 4090,d480e50b,hybrid,4,code-8k,10 prompts,9082,142.6152634,63.7
+Qwen4-35B-A3B,HF BF16,RTX 5090,d480e50b,hybrid,4,code-8k,10 prompts,9469,94.7623196,99.9
+Flash-Next 125B,UD-IQ2_XS,RTX 4090,d480e50b,hybrid,5,code-8k,10 prompts,7541,63.8924353,118.0
+Flash-Next 125B,UD-IQ2_XS,RTX 5090,d480e50b,hybrid,5,code-8k,10 prompts,7542,39.4288717,191.3
+Flash-Next 125B,UD-IQ3_XXS,RTX 4090,d480e50b,hybrid,4,code-8k,10 prompts,7252,66.9221651,108.4
+Flash-Next 125B,UD-IQ3_XXS,RTX 5090,d480e50b,hybrid,4,code-8k,10 prompts,7382,43.7477237,168.7
+Flash-Next 125B,UD-IQ4_XS,RTX 4090,d480e50b,hybrid,4,code-8k,10 prompts,8222,87.9457526,93.5
+Flash-Next 125B,UD-IQ4_XS,RTX 5090,d480e50b,hybrid,2,code-8k,10 prompts,7098,50.4040016,140.8

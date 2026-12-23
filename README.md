@@ -60,10 +60,10 @@ BigRabbit delivers **SOTA single-request performance** and uses dynamic right-si
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/serving-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/serving.svg">
-  <img src="assets/readme/serving-mobile.png" width="100%" alt="Concurrent output on one RTX 5090, in tok/s. Qwen4 Q4 — BigRabbit 1,708, FreeToken 836, Strata 872. Flash-Next IQ2 — BigRabbit 518, FreeToken 273, Strata 369.">
+  <img src="assets/readme/serving-mobile.png" width="100%" alt="Concurrent output on one RTX 5090 (tok/s) · Qwen4-35B-A3B UD-Q4_K_XL — BigRabbit 2,048, FreeToken 836, Strata 872 · Flash-Next 125B UD-IQ2_XS — BigRabbit 522, FreeToken 273, Strata 377.">
 </picture>
 
-<sub>RTX 5090 · Context limits · BigRabbit and Strata 256K · FreeToken 32K · [Data and scripts](docs/performance.md#sustained-throughput)</sub>
+<sub>RTX 5090 · tok/s · BigRabbit Q4 · 32 fixed slots · one 5-minute run<br>Context limits · BigRabbit and Strata 256K · FreeToken 32K · [Data and scripts](docs/performance.md#sustained-throughput)</sub>
 
 [Benchmarks →](docs/performance.md) · [Agent workloads](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
 
@@ -73,8 +73,10 @@ BigRabbit delivers **SOTA single-request performance** and uses dynamic right-si
 <picture>
   <source media="(max-width: 650px)" srcset="assets/readme/single-mobile.svg">
   <source type="image/svg+xml" srcset="assets/readme/single.svg">
-  <img src="assets/readme/single-mobile.png" width="100%" alt="Single-request throughput in tok/s. Orange shows decode and blue shows 8K prefill. In order for Qwen4 Q4, Q8, BF16 and Flash-Next IQ2, IQ3, IQ4. RTX 4090 decode 293.6, 177.9, 86.3, 109.8, 103.2, 89.7. Prefill 6773, 5729, 3049, 2984, 3087, 2922. RTX 5090 decode 449.0, 307.1, 136.4, 178.5, 160.3, 130.2. Prefill 9236, 7330, 5308, 3894, 3874, 3905.">
+  <img src="assets/readme/single-mobile.png" width="100%" alt="Single-request throughput in tok/s. Orange shows decode and blue shows 8K prefill. In order for Qwen4 Q4, Q8, BF16 and Flash-Next IQ2, IQ3, IQ4. RTX 4090 decode 260.5, 166.8, 63.7, 118.0, 108.4, 93.5. Prefill 6176, 5641, 3164, 3254, 3330, 3303. RTX 5090 decode 419.1, 316.8, 99.9, 191.3, 168.7, 140.8. Prefill 9642, 7896, 5449, 4307, 4309, 4073.">
 </picture>
+
+<sub>LongBench LCC · 10 prompts per configuration · 8K input · [How we measure prefill and decode](docs/performance.md#single-request)</sub>
 
 </details>
 
