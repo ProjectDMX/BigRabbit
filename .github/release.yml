@@ -1,0 +1,18 @@
+changelog:
+  categories:
+    - title: Breaking Changes
+      labels: ["breaking change"]
+    - title: Highlights
+      labels: [highlight, release]
+    - title: New Features
+      labels: [enhancement]
+    - title: Performance Improvements
+      labels: [performance]
+    - title: Bug Fixes
+      labels: [bug, hotfix]
+    - title: Documentation
+      labels: [documentation]
+    - title: Benchmarks
+      labels: [benchmark]
+    - title: Other Changes
+      labels: ["*"]

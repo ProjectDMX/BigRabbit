@@ -2,6 +2,7 @@
 name: Performance
 description: Investigate slow startup, latency, throughput, or memory use.
 title: "[Performance] "
+labels: [performance, needs-triage]
 body:
   - type: textarea
     attributes:

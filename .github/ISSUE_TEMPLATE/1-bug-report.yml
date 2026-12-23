@@ -2,7 +2,7 @@
 name: Bug report
 description: Report a crash, incorrect output, or unexpected behavior.
 title: "[Bug] "
-labels: [bug]
+labels: [bug, needs-triage]
 body:
   - type: markdown
     attributes:

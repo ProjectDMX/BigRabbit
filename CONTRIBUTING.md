@@ -53,3 +53,37 @@ maintainers too. Request a fresh review after pushing code changes.
 
 Follow the [code of conduct](CODE_OF_CONDUCT.md). Preserve upstream licenses
 and attribution when adapting code. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## Titles and triage
+
+Choose the [issue form](https://github.com/ProjectDMX/BigRabbit/issues/new/choose)
+that fits your report. Keep its title prefix and describe the problem or goal.
+Use `[Performance]` for a slowdown and `[Benchmark]` to share measurements.
+Each form sets a category and `needs-triage`. A blank issue is also welcome.
+
+Write PR titles in English as `type(scope): summary`. The scope is optional.
+Aim for 72 characters or fewer. Use `!` before the colon for a breaking change
+and explain the migration in the PR body.
+
+- `fix(memory): avoid OOM during concurrent prefill`
+- `perf(kernel): reduce Q4 decode latency`
+- `feat(cli)!: rename the cache option`
+- `release: BigRabbit v0.0.2`
+
+Use `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `bench`, `release`,
+`ci`, `build` or `chore`. The title check is advisory. Automation suggests
+labels from the title and files and marks outside contributions. Maintainers
+can adjust titles and labels before merging.
+
+### For maintainers
+
+- Remove `needs-triage` after the first review. Use `needs-reproduction`,
+  `confirmed` or `blocked` when applicable. Set `P0` for immediate blockers,
+  `P1` for high impact or `P2` for normal priority.
+- Use `help wanted` for open work and `good first issue` for well-scoped
+  starter tasks. Apply `highlight` or `hotfix` deliberately.
+- Group planned fixes under a milestone matching the release tag, such as
+  `v0.0.2`. Review the [generated release categories](.github/release.yml)
+  and contributor credits. For a batch release, include the individual changes
+  and credit their authors in the reviewed notes. GitHub sees only the PRs
+  merged into this repository.

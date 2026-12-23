@@ -1,8 +1,8 @@
 # Adapted by the BigRabbit contributors from sgl-project/sglang, .github/ISSUE_TEMPLATE/2-feature-request.yml (Apache-2.0).
 name: Feature request
-description: Propose a capability, model, or hardware configuration.
+description: Propose a capability or hardware configuration.
 title: "[Feature] "
-labels: [enhancement]
+labels: [enhancement, needs-triage]
 body:
   - type: textarea
     attributes:

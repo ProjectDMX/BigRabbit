@@ -1,4 +1,5 @@
 <!-- Adapted by the BigRabbit contributors from the vLLM and SGLang pull request templates (Apache-2.0). -->
+<!-- Title format: type(scope): short English summary. Example: fix(memory): avoid OOM during prefill -->
 
 ## Motivation
 

@@ -1,8 +1,8 @@
 # Adapted by the BigRabbit contributors from vllm-project/vllm, .github/ISSUE_TEMPLATE/200-installation.yml (Apache-2.0).
 name: Installation help
 description: Get help with the installer, a source build, or a missing br command.
-title: "[Install] "
-labels: [question]
+title: "[Installation] "
+labels: [question, "area: installation", needs-triage]
 body:
   - type: dropdown
     attributes:

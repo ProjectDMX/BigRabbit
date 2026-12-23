@@ -1,0 +1,48 @@
+name: Pull request triage
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  triage:
+    if: github.event.action != 'edited' || github.event.changes.title
+    runs-on: ubuntu-latest
+    steps:
+      # Only run the classifier from the trusted base. Never check out a contributor branch.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/pr.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const classify = require('./.github/pr.cjs')
+            const pr = context.payload.pull_request
+            const files = await github.paginate(github.rest.pulls.listFiles,
+              {...context.repo, pull_number: pr.number, per_page: 100})
+            const {valid, labels} = classify(pr.title, files.map(f => f.filename), pr.author_association)
+            if (!valid) {
+              core.warning('Use type(scope): English summary, e.g. fix(memory): avoid OOM during prefill. See CONTRIBUTING.md.')
+            } else if (pr.title.length > 72) {
+              core.notice('Consider shortening the title to 72 characters or fewer.')
+            }
+            const issue = {...context.repo, issue_number: pr.number}
+            const current = pr.labels.map(label => label.name)
+            const missing = labels.filter(label => !current.includes(label))
+            if (missing.length) await github.rest.issues.addLabels({...issue, labels: missing})
+            const oldTitle = context.payload.changes?.title?.from
+            if (oldTitle && valid) {
+              const prior = classify(oldTitle, [], '').labels
+              for (const name of prior) {
+                if (current.includes(name) && !labels.includes(name) && !name.startsWith('area: ')) {
+                  await github.rest.issues.removeLabel({...issue, name})
+                }
+              }
+            }
