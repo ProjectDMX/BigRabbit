@@ -76,13 +76,14 @@ python benchmarks/video/run.py --results /tmp/h3-reference --repeats 3 \
 
 Each option is independent. For a direct CLI call, select the container with
 the suffix of `--output` (`.mp4` or `.webm`). WebM uses PyAV with VP9 and, for
-H3, stereo Opus at 48 kHz. Different encoders can have different costs even
-with the same codecs. Report encoding time separately when comparing systems.
+H3, stereo Opus at 48 kHz. The offline and HTTP paths use the same VP9
+settings for faster encoding (CRF 30, CPU-used 5, four threads, row
+multithreading, no lookahead and a two-second maximum keyframe interval).
+The `write_s` metric includes compression and container output.
 
 Both reference files are NumPy archives of finite float32 arrays. Save the
-other implementation's initial Gaussian draws before patching or scaling
-and its actual sigma arrays, including the final zero. For example, given
-the four NumPy arrays from an H3 run:
+initial Gaussian draws before patching or scaling and the sigma arrays,
+including the final zero. For example, given the four NumPy arrays from an H3 run:
 
 ```python
 np.savez("noise.npz", video=video_noise, audio=audio_rows)
