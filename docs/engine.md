@@ -123,3 +123,45 @@ Define the model and its configuration under [models](../python/bigrabbit/models
 Declare its attention groups, expert layers and support for layer-by-layer execution.
 For image inputs, supply an encoder and processor. Register the model in
 [models/register.py](../python/bigrabbit/models/register.py).
+
+## Dense layer streaming
+
+Use `br serve --stream-layers N` or `LLM(..., stream_layers=N)` to keep the last N
+dense Qwen3.5 decoder layers in pinned host RAM. Zero disables streaming. N can
+equal the model depth. Embeddings, final norm, output head and vision encoder keep
+their original placement. [DenseStream](../python/bigrabbit/runtime/dense.py)
+uses the shared weight stream to prefetch the next layer into the alternate GPU
+slot. Every forward transfers all streamed layers over PCIe. See the
+[CLI options](cli.md) for compatibility requirements.
+
+## Offline video
+
+`br video` takes a separate path. [`scheduler/video.py`](../python/bigrabbit/scheduler/video.py)
+picks the implementation that recognizes the model directory, builds one `Worker` for it and
+runs the whole request inside the execution stream. [MiniMax-H3](../python/bigrabbit/video/minimax_h3.py)
+encodes, denoises and decodes in three stages; each stage drains the worker and drops its
+models before the next one loads. Its text encoder and denoiser stream their layers through
+`runtime/dense.py`; sampling, the packed layout and decoding are the upstream Diffusers steps.
+Video generation bypasses the text scheduler and KV cache.
+
+## Persistent video serving
+
+`br serve --video` starts one worker on a dedicated thread. The first request
+loads the diffusion transformer (DiT), its pinned host weights and GPU staging
+slots. Later requests reuse that storage. Each request builds fresh schedulers,
+prompt embeddings, generators and outputs. Text encoding and decoding still
+load their own models and release them at stage boundaries. Allow memory for
+those stages alongside the retained transformer and any captured graphs.
+
+The graph cache belongs to that worker and checkpoint. A hit requires matching
+width, height, frame count, nested argument structure, scalar arguments, tensor
+shapes, strides, devices and dtypes. Input buffers are refreshed on each replay.
+A new seed can reuse a graph. A different token count can require a new one
+even at the same resolution. The least recently used entry is dropped before
+capturing at capacity. A failed request drains the worker and clears cached state.
+
+MiniMax-H3 starts with one shared timestep, then uses separate video and audio
+timesteps. In server graph mode, the first forward runs eagerly with cyclic
+prefetch. The second captures or reuses the steady layout. A two-point request
+has only one forward and skips capture. Wan can replay from its first forward.
+Graph hits remove setup time. Weight transfers still run on every forward.

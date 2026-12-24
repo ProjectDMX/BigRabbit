@@ -21,6 +21,7 @@ PYTHONPATH=python python -m pytest tests/integration/safety
 
 | Where to look | What to run |
 | --- | --- |
+| [Video](video/) | `br video` arguments and the video extra install hint |
 | [Engine](engine/), [scheduler](scheduler/), [weight streaming](weight_streaming/) | Execution, batching, admission and offloading |
 | [KV cache](kvcache/), [experts](moe/), [kernels](kernels/) | Memory management, routing, quantization and native operations |
 | [Server](server/), [daemon](daemon/), [tokenizers](tokenizer/) | Protocols, lifecycle, templates and responses |

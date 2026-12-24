@@ -1,6 +1,7 @@
 #include <c10/cuda/CUDACachingAllocator.h>
 #include <cstdint>
 #include <cuda_runtime_api.h>
+#include <sys/mman.h>
 #include <torch/extension.h>
 
 namespace {
@@ -78,6 +79,35 @@ torch::Tensor alloc_pinned_tensor(std::vector<int64_t> sizes,
   return torch::from_blob(data_ptr, sizes, free_pinned, options);
 }
 
+// Staging memory that is only ever copied from: anonymous memory page-locked with
+// cudaHostRegister allocates faster and frees several times faster than cudaHostAlloc.
+// Not device-mapped, so not for zero-copy reads. No MADV_HUGEPAGE: on a host with fragmented
+// memory each huge-page fault compacts synchronously, which stalled allocation and got the
+// process killed.
+torch::Tensor alloc_registered_tensor(int64_t nbytes) {
+  TORCH_CHECK(nbytes >= 0, "Size must be non-negative");
+  const size_t length = static_cast<size_t>(nbytes == 0 ? 1 : nbytes);
+  void *data_ptr = mmap(nullptr, length, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  TORCH_CHECK(data_ptr != MAP_FAILED, "mmap of ", length, " bytes failed");
+  const cudaError_t err = cudaHostRegister(data_ptr, length, cudaHostRegisterDefault);
+  if (err != cudaSuccess) {
+    munmap(data_ptr, length);
+    check_cuda(err, "cudaHostRegister");
+  }
+  // cudaFreeHost waits for the device before freeing; keep that for copies still in flight.
+  auto release = [length](void *ptr) {
+    cudaDeviceSynchronize();
+    cudaHostUnregister(ptr);
+    munmap(ptr, length);
+  };
+  auto options = torch::TensorOptions()
+                     .dtype(torch::kUInt8)
+                     .device(torch::kCPU)
+                     .pinned_memory(true);
+  return torch::from_blob(data_ptr, {nbytes}, release, options);
+}
+
 // Pinned host memory is GPU-dereferenceable at its host VA only where UVA identity
 // holds (Linux; not Windows/WDDM, where cudaHostRegister'd memory maps to a different
 // device address). Zero-copy consumers resolve bank base addresses through these.
@@ -116,6 +146,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         "Create an exact-size CPU pinned tensor with input's size/stride/dtype");
   m.def("alloc_pinned_tensor", &alloc_pinned_tensor,
         "Allocate an exact-size, uninitialized CPU pinned tensor");
+  m.def("alloc_registered_tensor", &alloc_registered_tensor,
+        "Allocate a uint8 CPU tensor page-locked with cudaHostRegister");
   m.def("host_ptr_identity", &host_ptr_identity,
         "True if the GPU dereferences pinned host memory at its host VA (UVA identity)");
   m.def("host_device_ptr", &host_device_ptr,

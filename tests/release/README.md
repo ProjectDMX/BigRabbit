@@ -101,3 +101,13 @@ throughput checks compare independent measurement intervals, CLI rates and
 prefill and decode timings. They verify [metric definitions](../../docs/monitoring.md)
 without setting a minimum throughput target. Use `--test NAME` to select a
 single check in the chosen phase.
+
+## Check the wheel metadata
+
+After building the wheel, check that it still supports Python 3.10 and that
+the video packages are only in the pinned `video` extra. The script uses the
+standard library only.
+
+```bash
+python3 tests/release/check_wheel_metadata.py dist/bigrabbit-*.whl
+```

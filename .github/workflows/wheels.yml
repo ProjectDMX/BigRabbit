@@ -26,6 +26,8 @@ jobs:
           BIGRABBIT_KERNEL_CACHE_JOBS: '2'
           BIGRABBIT_BUILD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
         run: scripts/ci/manylinux-build.sh
+      - name: Check the wheel metadata
+        run: python3 tests/release/check_wheel_metadata.py dist/bigrabbit-*.whl
       - name: Assemble the install bundle
         run: |
           test -f dist/bigrabbit-*.whl

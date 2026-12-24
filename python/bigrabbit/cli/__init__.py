@@ -11,7 +11,7 @@ def _print_help(file: TextIO) -> None:
 
 Commands:
   start       Choose a model, start serving and open DSH Web
-  serve       Start the BigRabbit API server
+  serve       Start the BigRabbit API server (use serve --video for video generation)
   prepare-dense  Compile and select dense kernels before serving a model
   shell       Chat with a BigRabbit server in the terminal
   ctl         Query and manage a running BigRabbit server
@@ -20,6 +20,8 @@ Commands:
   launch      Configure and launch an agent against a BigRabbit server
   checkpoint  Convert an HF safetensors checkpoint to BRW
   bench       Run a micro-benchmark (e.g. "bench bw" = CPU vs PCIe bandwidth)
+  video       Generate a local video (Wan2.1 or MiniMax-H3)
+  generate    Alias for video
 
 Use "br <command> --help" for command-specific options.
 Use "br --version" to print the BigRabbit version.""",
@@ -34,6 +36,11 @@ def _run_start(argv: list[str]) -> int:
 
 
 def _run_serve(argv: list[str]) -> int:
+    if argv[:1] == ["--video"]:
+        from bigrabbit.server.video import main
+
+        return main(argv[1:])
+
     from bigrabbit.server import launch_server
 
     launch_server(argv=argv, prog="br serve")
@@ -85,6 +92,18 @@ def _run_daemon(argv: list[str]) -> int:
     return main(argv, prog="br daemon")
 
 
+def _run_generate(argv: list[str]) -> int:
+    from bigrabbit.cli.video import main
+
+    return main(argv, prog="br generate")
+
+
+def _run_video(argv: list[str]) -> int:
+    from bigrabbit.cli.video import main
+
+    return main(argv, prog="br video")
+
+
 def _print_bench_help(file: TextIO) -> None:
     print(
         """usage: br bench <subcommand> [args]
@@ -125,6 +144,8 @@ COMMANDS = {
     "launch": "_run_launch",
     "checkpoint": "_run_checkpoint",
     "bench": "_run_bench",
+    "video": "_run_video",
+    "generate": "_run_generate",
 }
 
 

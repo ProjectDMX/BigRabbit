@@ -164,7 +164,12 @@ class EngineConfig:
     # None uses BIGRABBIT_SAFETY_CONFIG or the matching bundled plan.
     safety_config: str | None = field(default=None, kw_only=True)
 
+    # The last N decoder layers stay in pinned host memory and are copied in before each runs.
+    stream_layers: int = field(default=0, kw_only=True)
+
     def __post_init__(self) -> None:
+        if self.stream_layers < 0:
+            raise ValueError(f"--stream-layers must be >= 0, got {self.stream_layers}")
         if self.max_extend_tokens < 1:
             raise ValueError("max_extend_tokens must be >= 1")
         if self.prefill_layer_group_size < 1:

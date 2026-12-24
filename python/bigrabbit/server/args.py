@@ -525,6 +525,13 @@ def parse_args(
              "embedding; lookup still runs on the GPU.",
     )
     parser.add_argument(
+        "--stream-layers", type=int, default=ServerArgs.stream_layers,
+        help="Keep the last N decoder layers in pinned host memory and copy each onto the GPU "
+             "just before it runs. 0 (default) keeps every layer on the GPU. Needs a dense BF16 "
+             "checkpoint whose model supports it, one GPU, --dense-quant auto, no speculative "
+             "decoding and --cuda-graph-max-bs 0.",
+    )
+    parser.add_argument(
         "--host-table-backend", choices=("pinned", "disk"), default=ServerArgs.host_table_backend,
         help="Large lookup tables (Flash-Next PLE): pinned host memory, or left in the "
              "checkpoint files with only each batch's rows read.",
@@ -719,6 +726,8 @@ def parse_args(
 
     # Parse arguments
     kwargs = parser.parse_args(args).__dict__.copy()
+    if kwargs["stream_layers"] < 0:
+        parser.error(f"--stream-layers must be >= 0, got {kwargs['stream_layers']}")
     check_gpu_count(parser, kwargs["gpu"], kwargs["tensor_parallel_size"])
 
     if serving:
@@ -735,7 +744,8 @@ def parse_args(
     run_shell |= kwargs.pop("shell_mode")
     kwargs["shell_mode"] = run_shell
     if run_shell:
-        kwargs["cuda_graph_max_bs"] = 1
+        if not (kwargs["stream_layers"] and kwargs["cuda_graph_max_bs"] == 0):  # streaming needs graphs off
+            kwargs["cuda_graph_max_bs"] = 1
         kwargs["max_running_req"] = 1
         kwargs["silent_output"] = True
 

@@ -9,6 +9,8 @@
 | GLM-5.3-Flash | NVFP4 · [GGUF](gguf-memory.md#checkpoints) | Supported |
 | GLM-5.3-Flash | bigrabbit-2bit | Experimental |
 | DeepSeek-V4-Flash-Vision-Exp and DeepSeek-V4.1-Flash-1017 | Native Hugging Face checkpoints | Experimental |
+| [Wan2.1 T2V](#wan21-video) (1.3B and 14B, `br video`) | Native Diffusers snapshot | Experimental |
+| [MiniMax-H3](#minimax-h3-video) (text to video with sound, `br video`) | Native Diffusers snapshot | Experimental |
 
 See [hardware and checkpoint memory requirements](gguf-memory.md) for GPU families,
 RAM estimates and VRAM accounting. `/v1/models` reports the effective context limit
@@ -254,3 +256,36 @@ Use the [same prompts and concurrency settings](../benchmarks/README.md#compare-
 faster; `br serve --model <brw_dir>` detects it. BRW serves with one GPU only and without
 MTP drafting (conversion drops the MTP head); keep the original checkpoint for `--tp-size 2`
 or MTP.
+
+## Wan2.1 video
+
+Use a local Diffusers snapshot of [Wan2.1-T2V-1.3B](https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers)
+or [Wan2.1-T2V-14B](https://huggingface.co/Wan-AI/Wan2.1-T2V-14B-Diffusers).
+Keep the model index, tokenizer, text encoder, transformer, scheduler and VAE
+directories together. The [video CLI](cli.md#br-video) defaults to 832 × 480,
+81 frames at 16 fps without audio. Both dimensions must be multiples of 16
+and the frame count must be 4n + 1. It uses the snapshot's UniPC scheduler,
+guidance scale 5 and tiled FP32 VAE decoding.
+The [video server](cli.md#br-serve---video)
+keeps the transformer loaded across requests.
+Use a streamed mode for 14B on a 24 GiB card.
+
+## MiniMax-H3 video
+
+`br video` ([CLI](cli.md#br-video)) generates one video with stereo sound from text on one GPU.
+Use the root of [snapshot 12253298](https://huggingface.co/MiniMaxAI/MiniMax-H3/tree/12253298adb81e36757eabebb81d2ba1c0cc70cc)
+with `modular_model_index.json`, `tokenizer/`, `text_encoder/`, `transformer/`, `scheduler/`,
+`audio_scheduler/`, `vae/` and `audio_vae/` (about 134 GiB). `FL2VA/`, `Ref2VA/`,
+`transformer_ref/` and `processor/` are not read. The model is read locally only.
+
+The text encoder and denoiser stream BF16 layers from pinned host memory
+through two GPU slots by default. Offline generation releases each model
+at stage boundaries. The [video server](cli.md#br-serve---video) keeps the
+denoiser and its staging buffers alive alongside the encoder or decoder.
+Every denoising step transfers the denoiser
+weights again, so performance depends on host memory and PCIe bandwidth.
+
+The [model license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/12253298adb81e36757eabebb81d2ba1c0cc70cc/LICENSE)
+restricts where it may be used; check it before downloading. Defaults are 864×480,
+124 frames at 24 fps and 32 kHz stereo. Both dimensions must be multiples of 32.
+Use 17n + 5 frames within the 5–15 second duration range.
