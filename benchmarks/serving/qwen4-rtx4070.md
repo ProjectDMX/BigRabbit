@@ -9,6 +9,8 @@ This is a short, **repeated-prompt** test, not a coding accuracy test. All strea
 reached the 128-token cap during reasoning, before any visible answer. The numbers
 below include those reasoning tokens. They don't measure time to working code.
 
+For a BigRabbit test where every prompt is different, see [distinct prompts](#distinct-prompts-bigrabbit-v002).
+
 ## Measurements
 
 Each cell gives **round 1 / round 2**. Each round ran the same eight
@@ -108,3 +110,36 @@ for clients in (8, 1, 4, 8, 1, 4, 8):  # discard the first row
           f"{elapsed:.3f} {sum(tokens)/elapsed:.1f} {ttft:.3f} {rate:.1f}")
 PY
 ```
+
+## Distinct prompts, BigRabbit v0.0.2
+
+This follow-up sends a different math question in every request, with up to 2,048
+output tokens. No request reused any cached input. It ran on the same PC on 2026-12-24.
+
+| Clients | Concurrency | Output (tok/s) | Time to first token, p50 (s) | Per-request rate, p50 (tok/s) |
+|---:|---|---:|---:|---:|
+| 1 | default (AIMD) | 92.6 / 95.5 | 0.37 / 0.33 | 95.8 / 99.1 |
+| 8 | default (AIMD) | 139.1 / 156.1 | 32.91 / 16.86 | 42.4 / 35.0 |
+| 16 | default (AIMD) | 143.4 / 158.5 | 63.53 / 54.74 | 36.8 / 31.9 |
+| 16 | 16 fixed slots | **214.9 / 203.7** | **7.12 / 7.57** | 16.1 / 15.5 |
+
+Each cell gives **round 1 / round 2**. Output is `summary.window_output_tps`: what the
+client received during a 180-second window, including queueing, prefill and reasoning tokens.
+
+- **From one client to eight,** output rose 1.57 times on average.
+- **At 16 clients, fixed slots gave 39% more output than the default** and a much shorter
+  wait. AIMD started at 3 running requests and moved up one step at a time. It had reached
+  6 when each test ended, after 17 and 15 rounds, and its last tries upward had all won.
+  A longer run might climb further.
+- **Strata isn't included.** With the 8,192-token setting above, its slots share one
+  8,192-token pool, which ran out at eight clients with these longer answers. Its one-client
+  test finished at 67.4 tok/s, about half the speed measured earlier. That was a single run
+  on a newer engine (0.1.93), so it isn't a fair comparison.
+
+The server command was the one [above](#reproduce) without `--max-running-requests 8`. The fixed
+runs added `--concurrency-control off --max-running-requests 16`. The client was
+[`measure.py`](https://github.com/ProjectDMX/BigRabbit/tree/v0.0.2/benchmarks/serving/throughput)
+from v0.0.2 on Windows, at temperature 0, with the MATH questions that `datasets.py` builds.
+Before each timed test, eight warmup requests and a 30-second burn-in used other questions.
+The one- and eight-client tests shared a server start in each round. Every 16-client test had
+its own, in the order default, fixed, fixed, default.
