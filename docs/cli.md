@@ -526,8 +526,7 @@ br video --model /models/MiniMax-H3 --gpu 0 --prompt "Rain falls on a tin roof b
 | `--metrics` | Optional separate JSON file with stage timings, memory peaks, actual model call count and fallback details |
 
 A failed stage exits nonzero. Graph fallback emits a warning and records the
-actual mode. The local video command has no HTTP API, batching, tensor
-parallelism, reference images or videos, or editing.
+actual mode.
 
 ## Environment variables
 

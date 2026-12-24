@@ -265,8 +265,8 @@ Keep the model index, tokenizer, text encoder, transformer, scheduler and VAE
 directories together. The [video CLI](cli.md#br-video) defaults to 832 × 480,
 81 frames at 16 fps without audio. Both dimensions must be multiples of 16
 and the frame count must be 4n + 1. It uses the snapshot's UniPC scheduler,
-guidance scale 5, an empty negative prompt and tiled FP32 VAE decoding.
-The text encoder runs once per prompt pair. The [video server](cli.md#br-serve---video)
+guidance scale 5 and tiled FP32 VAE decoding.
+The [video server](cli.md#br-serve---video)
 keeps the transformer loaded across requests.
 Use a streamed mode for 14B on a 24 GiB card.
 
@@ -288,5 +288,4 @@ weights again, so performance depends on host memory and PCIe bandwidth.
 The [model license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/12253298adb81e36757eabebb81d2ba1c0cc70cc/LICENSE)
 restricts where it may be used; check it before downloading. Defaults are 864×480,
 124 frames at 24 fps and 32 kHz stereo. Both dimensions must be multiples of 32.
-Use 17n + 5 frames within the 5–15 second duration range. There is no image, video or audio reference input,
-editing or negative prompt.
+Use 17n + 5 frames within the 5–15 second duration range.
