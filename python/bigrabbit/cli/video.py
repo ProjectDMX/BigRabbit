@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None, prog: str = "br video") -> int:
     p.add_argument("--metrics", type=Path, help="write a JSON timing report")
     p.add_argument("--execution", choices=["resident-eager", "resident-graph", "streamed-eager",
                                             "streamed-sync", "streamed-cyclic", "streamed-graph"],
-                   default="streamed-eager")
+                   default="streamed-cyclic")
     ns = p.parse_args(argv)
     if (ns.width is None) != (ns.height is None):
         p.error("specify --width and --height together")

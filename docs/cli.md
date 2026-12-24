@@ -522,7 +522,7 @@ br video --model /models/MiniMax-H3 --gpu 0 --prompt "Rain falls on a tin roof b
 | `--disable-tf32` | Disable TF32 for CUDA matrix multiplication and cuDNN convolutions |
 | `--noise-file` | Initial noise from a [NumPy archive](../benchmarks/video/README.md#compare-with-shared-inputs) |
 | `--validate-schedule` | Compare sigma values with a reference NumPy archive before denoising |
-| `--execution` | Defaults to `streamed-eager`. See the [six execution modes](../benchmarks/video/README.md). |
+| `--execution` | Defaults to `streamed-cyclic`. See the [six execution modes](../benchmarks/video/README.md). |
 | `--metrics` | Optional separate JSON file with stage timings, memory peaks, actual model call count and fallback details |
 
 A failed stage exits nonzero. Graph fallback emits a warning and records the

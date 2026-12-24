@@ -9,7 +9,6 @@ from typing import ClassVar
 from bigrabbit.distributed import DistributedInfo
 
 from .minimax_h3 import MiniMaxH3
-
 from .wan import Wan
 
 IMPLEMENTATIONS = (MiniMaxH3, Wan)
@@ -25,7 +24,7 @@ class VideoRequest:
     width: int | None = None
     height: int | None = None
     frames: int | None = None
-    execution: str = "streamed-eager"
+    execution: str = "streamed-cyclic"
     metrics: Path | None = None
     vae_dtype: str | None = None
     noise_file: Path | None = None

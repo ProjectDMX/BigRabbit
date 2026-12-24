@@ -17,6 +17,20 @@ def request(tmp_path, **kwargs):
     return VideoRequest(tmp_path, "rain", tmp_path / "test.mp4", 42, 3, 128, 128, 124, **kwargs)
 
 
+def test_offline_execution_default(tmp_path, monkeypatch):
+    from bigrabbit.cli import video
+
+    assert request(tmp_path).execution == "streamed-cyclic"
+    requests = []
+    monkeypatch.setattr(video, "assign_gpu", lambda gpu: None)
+    monkeypatch.setattr(video, "video_available", lambda prog: True)
+    monkeypatch.setattr("bigrabbit.scheduler.video.generate", requests.append)
+    args = ["--model", str(tmp_path), "--prompt", "rain", "--output", str(tmp_path / "rain.mp4")]
+    assert video.main(args) == 0
+    assert video.main([*args, "--execution", "streamed-eager"]) == 0
+    assert [r.execution for r in requests] == ["streamed-cyclic", "streamed-eager"]
+
+
 def test_decoder_defaults_and_overrides(tmp_path):
     assert MiniMaxH3(request(tmp_path), None).vae_dtype == torch.bfloat16
     assert Wan(request(tmp_path), None).vae_dtype == torch.float32
