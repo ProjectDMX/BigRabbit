@@ -108,9 +108,13 @@ def _materialize_loaded_weight_state_dict(
     *,
     device: torch.device,
     host_weights: tuple[str, ...] = (),
+    stream=None,
 ) -> Dict[str, torch.Tensor]:
     state_dict: Dict[str, torch.Tensor] = {}
     for key, weight in weights:
+        if stream is not None and (view := stream.stage(key, weight)) is not None:
+            state_dict[key] = view
+            continue
         weight_device = torch.device("cpu") if key in host_weights else device
         expected = model_state.get(key)
         if key in host_weights and (expected is None or weight.dtype != expected.dtype):
@@ -136,6 +140,7 @@ class ForwardOutput(NamedTuple):
 
 
 class Engine:
+    dense_stream = None  # the decoder layers streamed from host memory (--stream-layers)
     dflash_layout = None  # the drafter's storage layout, set when a DFlash path is given
     dummy_location = 0  # Shared pools pin page zero for graph padding.
     tables: RequestTables | None = None
@@ -1160,14 +1165,17 @@ class Engine:
         if config.use_dummy_weight:
             return _make_dummy_weight_state_dict(
                 model_state, device=self.device, host_weights=self._host_weight_names)
+        if config.stream_layers:
+            self.dense_stream = self.model.setup_dense_stream(config.stream_layers, self.device)
         # _materialize casts each loaded tensor to its model-param dtype (model_state), so
         # models declaring per-tensor dtypes (e.g. DSV4's mixed fp8/fp32/bf16) are preserved;
         # offload models exclude experts (served from the offload cache, not dense weights).
+        # Streamed layers are staged in host memory, so the reader stays on the CPU.
         return _materialize_loaded_weight_state_dict(
             model_state,
             load_weight(
                 config.model_path,
-                self.device,
+                self.device if self.dense_stream is None else torch.device("cpu"),
                 include_moe_experts=not is_offload_moe_backend(config.moe_backend)
                 and not has_expert_weight_override(config.model_config.expert_quant),
                 dense_precision=config.model_config.dense_precision,
@@ -1175,6 +1183,7 @@ class Engine:
             ),
             device=self.device,
             host_weights=self._host_weight_names,
+            stream=self.dense_stream,
         )
 
     def _gather_expert_geometry(self) -> dict | None:
@@ -2099,7 +2108,7 @@ class Engine:
         executor = self.cpu_moe_executor
         tables = (self.model.host_table_status() if hasattr(self.model, "host_table_status") else
                   dict(effective_backend=None, fallback_reason="model has no host tables", tables=[]))
-        return dict(
+        status = dict(
             host_tables=dict(rank=self.config.tp_info.rank,
                              requested_backend=self.config.host_table_backend,
                              **{"resident_value_bytes": 0, **tables}),
@@ -2111,6 +2120,10 @@ class Engine:
                 self, "expert_method", None) is not None and self.expert_method.observe
                 is not None else None),
         )
+        if (stream := self.dense_stream) is not None:
+            status["dense_stream"] = dict(layers=stream.layers, host_bytes=stream.host_bytes,
+                                          device_bytes=stream.device_bytes)
+        return status
 
     def _join_layered_expert_work(self) -> None:
         cache = self.moe_offload_cache

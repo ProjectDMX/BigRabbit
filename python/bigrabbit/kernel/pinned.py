@@ -45,6 +45,14 @@ def alloc_pinned_tensor(*shape: int, dtype: torch.dtype) -> torch.Tensor:
     return _load_pinned_extension().alloc_pinned_tensor(list(shape), dtype)
 
 
+def alloc_registered_bytes(nbytes: int) -> torch.Tensor:
+    """Pinned uint8 host buffer for memory that is only copied to the GPU: anonymous
+    memory locked with cudaHostRegister, faster to allocate and much faster to free than
+    ``alloc_pinned_tensor``. Not device-mapped, so not for zero-copy reads."""
+
+    return _load_pinned_extension().alloc_registered_tensor(nbytes)
+
+
 def host_register(addr: int, nbytes: int) -> None:
     """cudaHostRegister ``nbytes`` at ``addr`` as portable+mapped (pin-after-fill)."""
     _load_pinned_extension().host_register(addr, nbytes)

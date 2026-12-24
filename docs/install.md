@@ -208,3 +208,15 @@ Then head to [quickstart.md](quickstart.md).
 - **`bigrabbit.kernel._pinned_tensor is not installed`**: the extensions were
   not built (for example, the source tree was put on `PYTHONPATH` instead of
   installed). Re-run `uv pip install --python .venv/bin/python -e ".[accel]"`.
+
+### Video generation
+
+`br video` needs the `video` extra, which pins `diffusers==0.43.0`, `accelerate==1.16.0`
+and `av==18.0.0` and requires Python 3.11 or newer.
+
+```bash
+uv pip install -e ".[accel,video]"
+```
+
+The rest of BigRabbit does not import these packages. Without them, `br video` exits
+with the install hint.

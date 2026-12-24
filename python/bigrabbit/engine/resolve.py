@@ -6,6 +6,7 @@ import dataclasses
 import math
 from typing import Any
 
+import torch
 from bigrabbit.attention import AttnType
 from bigrabbit.attention.select import (
     required_attn_types,
@@ -97,6 +98,41 @@ def _wave_unsupported(config: EngineConfig, is_moe: bool) -> str | None:
     if not hasattr(model_cls, "create_layered_execution_adapter") and not all(
             hasattr(model_cls, name) for name in LayeredExecutionAdapter._REQUIRED_MODEL_METHODS):
         return f"model {model_cls.__name__} does not support layer-group prefill"
+    return None
+
+
+def _stream_layers_unsupported(config: EngineConfig, is_moe: bool) -> str | None:
+    """Why the resolved configuration cannot stream its last decoder layers, if so."""
+    from bigrabbit.quant.dense import source_dense_precision
+
+    model_config = config.model_config
+    model_cls = _model_class(config)
+    if not hasattr(model_cls, "setup_dense_stream"):
+        return f"model {model_cls.__name__} does not support layer streaming"
+    if is_moe:
+        return "a model with routed experts is not supported"
+    if config.stream_layers > model_config.num_layers:
+        return f"the model has {model_config.num_layers} decoder layers"
+    if config.tp_info.size != 1:
+        return "streaming runs on one GPU (tensor parallel size 1)"
+    if config.speculative_num_steps:
+        return "speculative decoding is not supported; pass --speculative-method none"
+    if config.use_dummy_weight:
+        return "dummy weights are not supported"
+    text = getattr(config.hf_config, "text_config", config.hf_config)
+    if (is_brw_checkpoint(config.model_path) or getattr(text, "dtype", None) != torch.bfloat16
+            or getattr(config.hf_config, "quantization_config", None) is not None
+            or source_dense_precision(model_config) != "bf16"):
+        return "streaming needs an unquantized BF16 safetensors checkpoint"
+    if model_config.dense_precision != "source":
+        return "streaming keeps the checkpoint's precision; pass --dense-quant auto"
+    if config.dtype != torch.bfloat16:
+        return "streaming computes in BF16; pass --dtype bfloat16"
+    # graph.py: an explicit size list wins; otherwise a limit below 1 turns graphs off.
+    if config.cuda_graph_bs != [] and not (config.cuda_graph_bs is None
+                                           and config.cuda_graph_max_bs is not None
+                                           and config.cuda_graph_max_bs < 1):
+        return "CUDA graphs are not supported; pass --cuda-graph-max-bs 0"
     return None
 
 
@@ -435,6 +471,11 @@ def resolve_config(config: EngineConfig) -> list[dict]:
         raise ValueError(f"{pool_family.__name__} does not support --kv-placement {placement}")
     if placement in HOST_PLACEMENTS and config.prefix_cache_host_gib == 0:
         raise ValueError(f"--kv-placement {placement} requires a nonzero host cache budget (--prefix-cache-host-gib)")
+
+    # Layer-group prefill (ResidualLayerGroupCausalLM.advance_layer_group_prefill) calls layers
+    # directly, bypassing the stream; wave needs an offloaded MoE, which streaming rejects.
+    if config.stream_layers and (reason := _stream_layers_unsupported(config, is_moe)):
+        raise ValueError(f"--stream-layers {config.stream_layers}: {reason}")
 
     if config.speculative_num_steps and config.speculative_method == "mtp":
         if not model_config.mtp_layers:

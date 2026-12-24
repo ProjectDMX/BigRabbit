@@ -85,6 +85,8 @@ fi = ["flashinfer-python[cu13]==0.6.18.post1"]
 # renamed from sgl-kernel at 0.4; still imports as `sgl_kernel`, so never co-install both
 sgl = ["sglang-kernel==0.4.5"]
 accel = ["bigrabbit[fi,sgl]"]
+# `br video` (MiniMax-H3). All three need Python >= 3.11; the core package keeps 3.10.
+video = ["diffusers==0.43.0", "accelerate==1.16.0", "av==18.0.0"]
 # NOTE: the Marlin W4A16 NVFP4 expert-GEMM path (sm_80-99) borrows vLLM's AOT wheel
 # (vllm>=0.14,<0.15), which pins transformers>=4.56,<5 and so is INCOMPATIBLE with the
 # core transformers==5.16.1 requirement. It is therefore not a lockable extra and is left

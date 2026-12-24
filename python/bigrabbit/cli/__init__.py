@@ -20,6 +20,8 @@ Commands:
   launch      Configure and launch an agent against a BigRabbit server
   checkpoint  Convert an HF safetensors checkpoint to BRW
   bench       Run a micro-benchmark (e.g. "bench bw" = CPU vs PCIe bandwidth)
+  video       Generate a local video (Wan2.1 or MiniMax-H3)
+  generate    Alias for video
 
 Use "br <command> --help" for command-specific options.
 Use "br --version" to print the BigRabbit version.""",
@@ -85,6 +87,18 @@ def _run_daemon(argv: list[str]) -> int:
     return main(argv, prog="br daemon")
 
 
+def _run_generate(argv: list[str]) -> int:
+    from bigrabbit.cli.video import main
+
+    return main(argv, prog="br generate")
+
+
+def _run_video(argv: list[str]) -> int:
+    from bigrabbit.cli.video import main
+
+    return main(argv, prog="br video")
+
+
 def _print_bench_help(file: TextIO) -> None:
     print(
         """usage: br bench <subcommand> [args]
@@ -125,6 +139,8 @@ COMMANDS = {
     "launch": "_run_launch",
     "checkpoint": "_run_checkpoint",
     "bench": "_run_bench",
+    "video": "_run_video",
+    "generate": "_run_generate",
 }
 
 

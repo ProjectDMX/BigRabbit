@@ -14,6 +14,7 @@ from bigrabbit.layers import (
 from bigrabbit.layers.gated_delta import GatedDeltaNet
 from bigrabbit.models.qwen_vl.vision import QwenVision, QwenVisionMixin
 from bigrabbit.models.blocks import embed_input_tokens, LayerGroupState, ResidualLayerGroupCausalLM, record_draft_feature
+from bigrabbit.runtime.dense import DenseStream
 from bigrabbit.utils import nvtx_annotate
 
 from .attention import Qwen3_5Attention
@@ -74,6 +75,9 @@ class Qwen3_5DecoderLayer(BaseOP):
 
 
 class Qwen3_5Model(BaseOP):
+    _dense_stream: DenseStream | None = None  # runs layers from _dense_first on
+    _dense_first = 0
+
     def __init__(self, config: ModelConfig):
         self.embed_tokens = VocabParallelEmbedding(
             num_embeddings=config.vocab_size,
@@ -87,8 +91,12 @@ class Qwen3_5Model(BaseOP):
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
         x = embed_input_tokens(self.embed_tokens, input_ids, get_global_ctx().batch)
         residual: torch.Tensor | None = None
-        for layer in self.layers.op_list:
-            x, residual = layer.forward(x, residual)
+        stream, first = self._dense_stream, self._dense_first
+        for i, layer in enumerate(self.layers.op_list):
+            if stream is not None and i >= first:
+                x, residual = stream.run(i - first, layer.forward, x, residual)
+            else:
+                x, residual = layer.forward(x, residual)
             record_draft_feature(layer._layer_id, x, residual)
         x, _ = self.norm.forward_add_residual(x, residual)
         return x
@@ -122,6 +130,15 @@ class Qwen3_5MoEForCausalLM(QwenVisionMixin, ResidualLayerGroupCausalLM):
     def forward(self) -> torch.Tensor:
         output = self.model.forward(get_global_ctx().batch.input_ids)
         return self.lm_head.forward(output)
+
+    def setup_dense_stream(self, n: int, device: torch.device) -> DenseStream:
+        """Stream the last ``n`` decoder layers from pinned host memory."""
+        layers = self.model.layers.op_list
+        first = len(layers) - n
+        stream = DenseStream([layers[i].state_dict(prefix=f"model.layers.{i}")
+                              for i in range(first, len(layers))], device)
+        self.model._dense_stream, self.model._dense_first = stream, first
+        return stream
 
     def finish_layer_group_prefill(
         self,

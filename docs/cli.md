@@ -18,6 +18,7 @@ br <command> [args]
 | `br launch` | Configure and launch a coding agent against a server |
 | `br checkpoint` | Convert a Hugging Face checkpoint to the BRW fast-load format |
 | `br bench bw` | Measure CPU vs PCIe bandwidth to choose the MoE backend |
+| `br video`, `br generate` | Generate an MP4 with Wan2.1 or MiniMax-H3 on one GPU |
 
 `br --version` prints the installed version. Every command supports `--help`.
 
@@ -116,6 +117,7 @@ br serve --model Samfisheryu/Qwen3.8-flash-next-nowag-2bit --speculative-method 
 | `--served-model-name` | basename of `--model` | Model id reported by `/v1/models` |
 | `--model-source` | huggingface | Where a repo id is downloaded from: `huggingface` or `modelscope` |
 | `--dtype` | auto | Activation and weight dtype: `auto`, `bfloat16`, `float16`, `float32`. Native MTP needs `bfloat16`: with another resolved dtype (also `auto` on an FP16 checkpoint) startup fails until you pass `--dtype bfloat16` or `--speculative-method none` |
+| `--stream-layers N` | 0 | Stream the last N dense Qwen3.5 decoder layers from pinned RAM on each forward. Requires a single GPU, unquantized BF16 safetensors, BF16 compute, `--dense-quant auto`, speculative decoding off and `--cuda-graph-max-bs 0`. See [dense streaming](engine.md#dense-layer-streaming). |
 | `--dense-quant` | auto | Dense (non-expert) projections: `auto` is `fp8` for BF16 projections whose checkpoint reader applies the dense plan (the Qwen4-35B-A3B and Qwen3.8-Flash-Next Hugging Face checkpoints), else it follows the checkpoint (a BRW's recorded precision, a GGUF's file types); `bf16` keeps BF16, `fp8` stores FP8 E4M3 with a per-output-row scale and runs W8A16. Independent of the expert format. Run `br prepare-dense` before serving to compile and select kernels; `br serve` automatically prepares any missing choices ([install](install.md)) |
 | `--embedding-placement` | host when supported, else gpu | `host` keeps the input embedding table as its exact rows (BF16, or a GGUF's packed rows) in pinned host memory; the GPU still performs the lookup. It needs an ordinary BF16 or GGUF token embedding and an output head that is not tied to it; without one the default is gpu |
 | `--host-table-backend` | pinned | Qwen4 and Flash-Next per-layer embedding tables. `pinned` keeps rows in host memory. `disk` reads the rows each batch needs from the checkpoint |
@@ -447,6 +449,40 @@ on and the worker count (`--cpu-threads`, which `br serve` reads as `--moe-cpu-t
 server with another CPU pool ignores the profile with a warning and measures again at
 startup, for `--moe-backend auto` and for `hybrid` with `--moe-hybrid-max-fetch -1`. If that
 measurement fails, `--moe-hybrid-max-fetch -1` uses a fixed cap of 1.
+
+## br video
+
+`br generate` is an alias. Install the [video extra](install.md#video-generation)
+and supply a local [Wan2.1](models.md#wan21-video) or
+[MiniMax-H3](models.md#minimax-h3-video) snapshot. Each command runs offline,
+writes one MP4 and prints its absolute path.
+
+```bash
+br generate --model /models/Wan2.1-T2V-14B-Diffusers --prompt "A red car follows a lake road" \
+  --width 832 --height 480 --frames 81 --steps 50 --seed 42 --dtype bf16 \
+  --execution streamed-graph --metrics run.json --output lake.mp4
+
+br video --model /models/MiniMax-H3 --gpu 0 --prompt "Rain falls on a tin roof beside a quiet lake." \
+  --seed 42 --steps 50 --output rain.mp4
+```
+
+| Flag | Meaning |
+|---|---|
+| `--model` | Local snapshot directory (required) |
+| `--prompt` | Non-empty text (required) |
+| `--output` | File ending in `.mp4` in an existing directory (required) |
+| `--gpu` | One GPU UUID or `nvidia-smi` index, defaulting to the first visible GPU |
+| `--seed` | Noise seed, default 42 |
+| `--steps` | At least 2, default 50. H3 includes the endpoint. Wan uses two predictions per step for guidance. |
+| `--width`, `--height` | Pass both or neither. Defaults and alignment depend on the model. |
+| `--frames` | Defaults to 81 for Wan and 124 for H3 |
+| `--dtype` | BF16 with model-specific precision exceptions |
+| `--execution` | Defaults to `streamed-eager`. See the [six execution modes](../benchmarks/video/README.md). |
+| `--metrics` | Optional separate JSON file with stage timings, memory peaks, actual model call count and fallback details |
+
+A failed stage exits nonzero. Graph fallback emits a warning and records the
+actual mode. The local video command has no HTTP API, batching, tensor
+parallelism, reference inputs, editing or Safety review.
 
 ## Environment variables
 
