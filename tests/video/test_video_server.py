@@ -121,3 +121,17 @@ def test_session_clears_failed_request(monkeypatch, tmp_path):
     session.shutdown()
     assert session.worker.flow.transformer is None
     assert not session.worker.flow.graphs.entries
+
+
+def test_webm_response_and_server_only_options():
+    app = create_app(FakeSession)
+    with TestClient(app) as client:
+        for field, value in (("output_format", "avi"), ("noise_file", "/tmp/input.npz"),
+                             ("validate_schedule", "/tmp/sigmas.npz"), ("vae_dtype", "fp32"),
+                             ("disable_tf32", True)):
+            assert client.post("/v1/videos", json={"prompt": "rain", field: value}).status_code == 422
+        assert not app.state.session.outputs
+        response = client.post("/v1/videos", json={"prompt": "rain", "output_format": "webm"})
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "video/webm"
+        assert app.state.session.outputs[0].suffix == ".webm"

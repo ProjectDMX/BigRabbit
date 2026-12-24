@@ -52,7 +52,9 @@ class VideoSession:
 
     tp_info = VideoRequest.tp_info
 
-    def __init__(self, model: Path, execution: str, capacity: int):
+    def __init__(self, model: Path, execution: str, capacity: int, *,
+                 vae_dtype=None, noise_file=None, validate_schedule=None):
+        self.options = {"vae_dtype": vae_dtype, "noise_file": noise_file, "validate_schedule": validate_schedule}
         self.implementation = select(model)
         self.model = model
         self.execution = execution
@@ -63,7 +65,7 @@ class VideoSession:
 
     def generate(self, output: Path, **params):
         start = time.perf_counter()
-        request = VideoRequest(self.model, output=output, execution=self.execution, **params)
+        request = VideoRequest(self.model, output=output, execution=self.execution, **self.options, **params)
         pipeline = self.implementation(request, self.worker)
         pipeline.cache = self.worker.flow
         with torch.inference_mode(), self.worker.execution_stream():

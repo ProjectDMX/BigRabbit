@@ -33,7 +33,7 @@ def python(request):
 
 
 @pytest.mark.parametrize("name", ["rain.avi", "rain", "rain.mp4.txt", "rain.MP4"])
-def test_output_must_be_mp4(python, tmp_path, name):
+def test_output_must_be_mp4_or_webm(python, tmp_path, name):
     assert_usage_error(_bad_args(python, tmp_path, output=name), ".mp4")
 
 
@@ -151,3 +151,15 @@ def test_generate_alias_accepts_execution_modes(tmp_path, mode):
                       "--width", "832", "--height", "480", "--frames", "81", "--dtype", "bf16")
     args[0] = "generate"
     assert_model_error(run_cli(VIDEO_PYTHON, args, tmp_path), "not found", str(model))
+
+
+@pytest.mark.parametrize("flag", ["--noise-file", "--validate-schedule"])
+def test_reference_input_must_exist(python, tmp_path, flag):
+    assert_usage_error(_bad_args(python, tmp_path, flag, str(tmp_path / "missing.npz")), flag)
+
+
+def test_reference_input_must_not_be_overwritten(python, tmp_path):
+    path = tmp_path / "noise.npz"
+    path.write_bytes(b"input")
+    assert_usage_error(_bad_args(python, tmp_path, "--noise-file", str(path), "--metrics", str(path)), "--noise-file")
+    assert path.read_bytes() == b"input"

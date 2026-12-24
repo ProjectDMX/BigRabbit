@@ -50,9 +50,11 @@ def summarize(samples):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--output-format", choices=("mp4", "webm"), default="mp4")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--modes", choices=MODES, nargs="+", default=MODES)
-    parser.add_argument("request", nargs=argparse.REMAINDER, help="-- followed by shared br video flags")
+    parser.add_argument("request", nargs=argparse.REMAINDER, help="-- followed by br video flags, including --vae-dtype, "
+                        "--disable-tf32, --noise-file and --validate-schedule")
     args = parser.parse_args()
     if not args.request or args.request[0] != "--" or args.repeats < 0:
         parser.error("use -- before the video options and a nonnegative repeat count")
@@ -62,12 +64,12 @@ def main():
         for mode in args.modes:
             stem = args.results / f"{mode}-{trial}"
             metrics = stem.with_suffix(".json")
-            output = stem.with_suffix(".mp4")
+            output = stem.with_suffix("." + args.output_format)
             cmd = [sys.executable, "-m", "bigrabbit.cli", "video", *args.request[1:],
                    "--output", str(output), "--execution", mode, "--metrics", str(metrics)]
             with stem.with_suffix(".log").open("w") as log:
                 start = time.perf_counter()
-                run = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+                run = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
                 duration = time.perf_counter() - start
             row = json.loads(metrics.read_text()) if metrics.exists() else {}
             ok = (run.returncode == 0 and output.is_file() and output.stat().st_size > 0

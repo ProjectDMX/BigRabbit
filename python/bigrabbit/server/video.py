@@ -9,16 +9,18 @@ import logging
 from pathlib import Path
 import statistics
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from bigrabbit.cli.video import video_available
-from bigrabbit.gpu_select import assign_gpu, single_gpu_arg
+from bigrabbit.cli.video import add_comparison_args, configure_video, video_available
+from bigrabbit.gpu_select import single_gpu_arg
 
 
 class VideoInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    output_format: Literal["mp4", "webm"] = "mp4"
     prompt: str = Field(min_length=1, max_length=4096)
     seed: int = Field(default=42, ge=-(2**63), lt=2**64)
     steps: int = Field(default=50, ge=2, le=1000)
@@ -35,7 +37,8 @@ class VideoInput(BaseModel):
 
 def _render(session, params):
     with TemporaryDirectory() as folder:
-        output = Path(folder) / "video.mp4"
+        container = params.pop("output_format")
+        output = Path(folder) / f"video.{container}"
         metrics = session.generate(output, **params)
         durations = metrics.pop("forward_ms")
         if durations:
@@ -44,7 +47,7 @@ def _render(session, params):
                 metrics["steady_forward_ms"] = statistics.median(durations[1:])
         if "fallback" in metrics:
             metrics["fallback"] = True
-        return Response(output.read_bytes(), media_type="video/mp4",
+        return Response(output.read_bytes(), media_type=f"video/{container}",
                         headers={"X-BigRabbit-Metrics": json.dumps(metrics, separators=(",", ":"))})
 
 
@@ -104,17 +107,18 @@ def main(argv):
                    default="streamed-cyclic")
     p.add_argument("--graph-cache-size", type=int, default=1)
     p.add_argument("--max-pending", type=int, default=2, help="running plus queued requests")
+    add_comparison_args(p)
     ns = p.parse_args(argv)
     if min(ns.max_pending, ns.graph_cache_size) < 1:
         p.error("queue and cache sizes must be positive")
     if not video_available(p.prog):
         return 1
     try:
-        assign_gpu(ns.gpu)
+        options = configure_video(ns)
     except ValueError as exc:
         p.error(str(exc))
     from bigrabbit.scheduler.video import VideoSession
 
-    app = create_app(lambda: VideoSession(ns.model.absolute(), ns.execution, ns.graph_cache_size), ns.max_pending)
+    app = create_app(lambda: VideoSession(ns.model.absolute(), ns.execution, ns.graph_cache_size, **options), ns.max_pending)
     uvicorn.run(app, host=ns.host, port=ns.port)
     return 0

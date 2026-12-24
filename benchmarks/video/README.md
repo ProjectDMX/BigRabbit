@@ -58,6 +58,49 @@ value describes gaps in the traced graph. Other device activity may occupy them.
 H2D GB/s uses the union of transfer intervals. Inspect the timeline for event
 dependencies before attributing stalls to PCIe.
 
+### Compare with shared inputs
+
+Choose the container on the runner. Put generation flags after `--`, just as
+you would for `br video`. By default the runner writes MP4, keeps the current
+TF32 settings, draws seeded noise, and uses BF16 decoders for H3 and FP32 for
+Wan. The decoder setting leaves the transformer and text encoder unchanged.
+
+```bash
+python benchmarks/video/run.py --results /tmp/h3-reference --repeats 3 \
+  --modes streamed-cyclic --output-format webm -- \
+  --model "$H3" --prompt "Rain falling on a still lake" --gpu 0 \
+  --steps 50 --width 832 --height 480 --frames 124 \
+  --vae-dtype fp32 --disable-tf32 --noise-file noise.npz \
+  --validate-schedule sigmas.npz
+```
+
+Each option is independent. For a direct CLI call, select the container with
+the suffix of `--output` (`.mp4` or `.webm`). WebM uses PyAV with VP9 and, for
+H3, stereo Opus at 48 kHz. Different encoders can have different costs even
+with the same codecs. Report encoding time separately when comparing systems.
+
+Both reference files are NumPy archives of finite float32 arrays. Save the
+other implementation's initial Gaussian draws before patching or scaling
+and its actual sigma arrays, including the final zero. For example, given
+the four NumPy arrays from an H3 run:
+
+```python
+np.savez("noise.npz", video=video_noise, audio=audio_rows)
+np.savez("sigmas.npz", video=video_sigmas, audio=audio_sigmas)
+```
+
+- H3 at the shape above takes `video` of shape `(1, 24, 37, 30, 52)` and
+  `audio` of shape `(414, 32)`, with the left channel's rows first. Each
+  schedule has `steps` elements.
+- Wan takes only `video` in each archive. The noise shape is
+  `(1, 16, (frames - 1) // 4 + 1, height // 8, width // 8)` for Wan2.1.
+  UniPC uses `steps + 1` sigmas.
+
+Supplied noise replaces seeded initial draws. Schedule validation checks
+exact equality before the first denoising forward. A mismatch fails the trial
+and excludes it from the summary. See per-trial JSON for the effective decoder
+dtype, TF32 settings, output format and validated schedules.
+
 ## Persistent requests
 
 Start a fresh [video server](../../docs/cli.md#br-serve---video) with
@@ -70,7 +113,7 @@ python benchmarks/video/serve.py --results graph.jsonl --repeat 3 \
 
 Restart with `--execution streamed-cyclic` and repeat with `--results cyclic.jsonl`.
 For Wan, use a compatible frame count such as 81. The client measures each HTTP
-request through receipt of the MP4, excluding server startup. It records one
+request through receipt of the video, excluding server startup. It records one
 JSON line per response, including SHA-256 and server timings. Repeated identical
 requests must return identical bytes. Compare hashes between modes on the same
 machine and software stack.
@@ -82,3 +125,28 @@ three trials. Compare only trials with matching settings. A one-entry cache
 should evict the original layout when the width changes. Check captures,
 replays and fallback before attributing any speedup to graph reuse. Missing
 counters are zero. `steady_forward_ms` is the median after the first forward.
+
+### Compare persistent requests with shared inputs
+
+Configure precision and reference files once when starting the worker. The
+client checks the effective settings and SHA-256 digests in the response
+headers. It reads its own local copies and sends only ordinary generation
+parameters and the requested container. File paths never cross the API.
+
+```bash
+br serve --video --model "$H3" --gpu 0 --execution streamed-cyclic \
+  --vae-dtype fp32 --disable-tf32 --noise-file noise.npz --validate-schedule sigmas.npz
+```
+
+In another terminal:
+
+```bash
+python benchmarks/video/serve.py --results h3.jsonl --repeat 3 \
+  --width 832 --height 480 --frames 124 --steps 50 --output-format webm \
+  --vae-dtype fp32 --disable-tf32 --noise-file noise.npz --validate-schedule sigmas.npz
+```
+
+Use one shape with fixed noise and one step count with a fixed schedule.
+For shape changes or new seeds, start a server without fixed noise and omit
+the noise option on the client. A fixed reference file must be supplied to
+both the server and client. Mismatches fail the benchmark.

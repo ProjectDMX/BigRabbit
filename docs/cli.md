@@ -19,7 +19,7 @@ br <command> [args]
 | `br checkpoint` | Convert a Hugging Face checkpoint to the BRW fast-load format |
 | `br bench bw` | Measure CPU vs PCIe bandwidth to choose the MoE backend |
 | `br serve --video` | Keep a single-GPU video worker running for repeated HTTP requests |
-| `br video`, `br generate` | Generate an MP4 with Wan2.1 or MiniMax-H3 on one GPU |
+| `br video`, `br generate` | Generate MP4 or WebM with Wan2.1 or MiniMax-H3 on one GPU |
 
 `br --version` prints the installed version. Every command supports `--help`.
 
@@ -472,7 +472,13 @@ curl --fail -D headers.txt -o clip.mp4 http://127.0.0.1:8000/v1/videos \
 
 The JSON body accepts a required prompt and optional dimensions, frames,
 steps and seed with the same defaults as `br video`. Supply width and height
-together. Use `GET /health` to see the number of pending requests. The server
+together. Select `"output_format": "webm"` to receive `video/webm`. The default
+is `"mp4"` and `video/mp4`. Set `--vae-dtype`, `--disable-tf32`, `--noise-file`
+and `--validate-schedule` on the server command line only. These options apply
+to every request on that worker. Keep the reference files unchanged for its
+lifetime. See [persistent comparisons](../benchmarks/video/README.md#compare-persistent-requests-with-shared-inputs).
+
+Use `GET /health` to see the number of pending requests. The server
 runs one request at a time. `--max-pending` defaults to two including the
 running request. Further requests receive HTTP 429. The API has no authentication
 or Safety review. Keep the default `--host 127.0.0.1` on trusted machines.
@@ -490,7 +496,7 @@ prefetch. See [cache behavior](engine.md#persistent-video-serving).
 `br generate` is an alias. Install the [video extra](install.md#video-generation)
 and supply a local [Wan2.1](models.md#wan21-video) or
 [MiniMax-H3](models.md#minimax-h3-video) snapshot. Each command runs offline,
-writes one MP4 and prints its absolute path.
+writes one MP4 or WebM file and prints its absolute path.
 
 ```bash
 br generate --model /models/Wan2.1-T2V-14B-Diffusers --prompt "A red car follows a lake road" \
@@ -505,19 +511,23 @@ br video --model /models/MiniMax-H3 --gpu 0 --prompt "Rain falls on a tin roof b
 |---|---|
 | `--model` | Local snapshot directory (required) |
 | `--prompt` | Non-empty text (required) |
-| `--output` | File ending in `.mp4` in an existing directory (required) |
+| `--output` | File ending in `.mp4` or `.webm` in an existing directory (required) |
 | `--gpu` | One GPU UUID or `nvidia-smi` index, defaulting to the first visible GPU |
 | `--seed` | Noise seed, default 42 |
 | `--steps` | At least 2, default 50. H3 includes the endpoint. Wan uses two predictions per step for guidance. |
 | `--width`, `--height` | Pass both or neither. Defaults and alignment depend on the model. |
 | `--frames` | Defaults to 81 for Wan and 124 for H3 |
 | `--dtype` | BF16 with model-specific precision exceptions |
+| `--vae-dtype` | Override decoder precision with `bf16` or `fp32`. Defaults to BF16 for H3 and FP32 for Wan. |
+| `--disable-tf32` | Disable TF32 for CUDA matrix multiplication and cuDNN convolutions |
+| `--noise-file` | Initial noise from a [NumPy archive](../benchmarks/video/README.md#compare-with-shared-inputs) |
+| `--validate-schedule` | Compare sigma values with a reference NumPy archive before denoising |
 | `--execution` | Defaults to `streamed-eager`. See the [six execution modes](../benchmarks/video/README.md). |
 | `--metrics` | Optional separate JSON file with stage timings, memory peaks, actual model call count and fallback details |
 
 A failed stage exits nonzero. Graph fallback emits a warning and records the
 actual mode. The local video command has no HTTP API, batching, tensor
-parallelism, reference inputs, editing or Safety review.
+parallelism, reference images or videos, editing or Safety review.
 
 ## Environment variables
 

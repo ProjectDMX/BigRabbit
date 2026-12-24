@@ -8,10 +8,13 @@ import torch
 from accelerate import init_empty_weights
 
 from .execution import ForwardRunner
+from .inputs import check_schedule, load_reference
 from .weights import load
 
 
 class VideoPipeline:
+    vae_dtype = torch.float32
+    modalities = ("video",)
     defaults: tuple[int, int, int, int]
 
     def __init__(self, request, worker):
@@ -24,6 +27,18 @@ class VideoPipeline:
         self.width, self.height, self.frames = request.width or w, request.height or h, request.frames or f
         self.metrics = dict(width=self.width, height=self.height, frames=self.frames, fps=self.fps,
                             execution=request.execution, forwards=0)
+
+        if request.vae_dtype:
+            self.vae_dtype = {"bf16": torch.bfloat16, "fp32": torch.float32}[request.vae_dtype]
+        self.metrics.update(vae_dtype=str(self.vae_dtype).split(".")[-1], output_format=request.output.suffix[1:],
+                            matmul_tf32=torch.backends.cuda.matmul.allow_tf32, cudnn_tf32=torch.backends.cudnn.allow_tf32)
+        self.schedules = {}
+        if request.validate_schedule:
+            count = request.steps + self.sigma_offset
+            self.schedules = load_reference(
+                request.validate_schedule, {k: (count,) for k in self.modalities},
+                metrics=self.metrics, digest_key="schedule_sha256",
+            )
 
     def transformer(self, cls, layers, *, recapture_after_first=False):
         start = time.perf_counter()
@@ -50,7 +65,9 @@ class VideoPipeline:
                                     cache=self.cache.graphs if self.cache is not None else None)
         return dit
 
-    def scheduler(self, scheduler):
+    def scheduler(self, scheduler, name="video"):
+        if self.schedules:
+            check_schedule(scheduler, self.schedules[name], name, self.metrics)
         if self.request.metrics is None and self.cache is None:
             return scheduler
         step = scheduler.step
@@ -68,7 +85,10 @@ class VideoPipeline:
         return scheduler
 
     def write(self, frames, **kwargs):
-        from diffusers.utils import encode_video
+        if self.request.output.suffix == ".webm":
+            from .webm import encode_webm as encode_video
+        else:
+            from diffusers.utils import encode_video
 
         start = time.perf_counter()
         encode_video(frames, self.fps, str(self.request.output), **kwargs)

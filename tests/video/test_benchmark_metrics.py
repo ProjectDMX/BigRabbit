@@ -50,3 +50,47 @@ def test_graph_trace_intersection():
     assert row["overlap_fraction"] == 0.5
     assert row["gap_ms"] == 10 / 1e6
     assert row["h2d_GB_s"] == 10
+
+
+@pytest.mark.parametrize("options,suffix", [([], ".mp4"), (["--output-format", "webm"], ".webm")])
+def test_runner_forwards_reference_options(tmp_path, monkeypatch, options, suffix):
+    import json
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    results = tmp_path / "results"
+    request = ["--model", "test", "--prompt", "rain", "--vae-dtype", "fp32", "--disable-tf32",
+               "--noise-file", "noise.npz", "--validate-schedule", "sigmas.npz"]
+    mode = "streamed-cyclic"
+
+    def run(cmd, **kwargs):
+        assert cmd[4:4 + len(request)] == request
+        output = Path(cmd[cmd.index("--output") + 1])
+        assert output.suffix == suffix
+        output.write_bytes(b"clip")
+        Path(cmd[cmd.index("--metrics") + 1]).write_text(json.dumps({"forwards": 1, "execution": mode}))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", ["run.py", "--results", str(results), "--repeats", "0",
+                                     "--modes", mode, *options, "--", *request])
+    assert runpy.run_path(str(VIDEO / "run.py"))["main"]() == 0
+    assert json.loads((results / "samples.jsonl").read_text())["ok"]
+
+
+def test_online_comparison_checks_server_configuration(tmp_path):
+    from types import SimpleNamespace
+
+    client = runpy.run_path(str(VIDEO / "serve.py"))
+    noise = tmp_path / "noise.npz"
+    schedule = tmp_path / "schedule.npz"
+    noise.write_bytes(b"reference noise")
+    schedule.write_bytes(b"reference schedule")
+    args = SimpleNamespace(vae_dtype="fp32", disable_tf32=True, noise_file=noise, validate_schedule=schedule)
+    expected = client["expected_settings"](args)
+    metrics = {**expected, "validated_schedules": ["video", "audio"]}
+    client["verify_settings"](metrics, expected)
+    for key in metrics:
+        with pytest.raises(ValueError):
+            client["verify_settings"]({**metrics, key: None}, expected)

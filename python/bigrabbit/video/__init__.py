@@ -27,6 +27,9 @@ class VideoRequest:
     frames: int | None = None
     execution: str = "streamed-eager"
     metrics: Path | None = None
+    vae_dtype: str | None = None
+    noise_file: Path | None = None
+    validate_schedule: Path | None = None
     tp_info: ClassVar[DistributedInfo] = DistributedInfo(0, 1)
 
 

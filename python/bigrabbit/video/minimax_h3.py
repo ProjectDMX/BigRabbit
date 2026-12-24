@@ -17,6 +17,7 @@ from transformers import Qwen2TokenizerFast, Qwen3VLConfig, Qwen3VLTextModel
 
 from bigrabbit.runtime.shards import ShardReader
 
+from .inputs import load_reference
 from .pipeline import VideoPipeline
 from .weights import load
 
@@ -28,6 +29,9 @@ HEIGHT, WIDTH, FRAMES, FPS = 480, 864, 124, 24
 
 
 class MiniMaxH3(VideoPipeline):
+    modalities = ("video", "audio")
+    sigma_offset = 0
+    vae_dtype = torch.bfloat16
     defaults = (WIDTH, HEIGHT, FRAMES, FPS)
 
     @staticmethod
@@ -94,16 +98,31 @@ class MiniMaxH3(VideoPipeline):
         root = self.request.model
         dit = self.transformer(MiniMaxH3Transformer3DModel, "transformer_blocks", recapture_after_first=True)
         pipe = MiniMaxH3CoreDenoiseStep().init_pipeline(str(root))
+        noise = {}
+        if self.request.noise_file:
+            from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (
+                audio_latent_num_frames, video_latent_num_frames,
+            )
+
+            frames = video_latent_num_frames(self.frames, pipe.vae_frames_per_chunk, pipe.vae_latents_per_chunk)
+            ratio = pipe.vae_spatial_compression_ratio
+            arrays = load_reference(self.request.noise_file, {
+                "video": (1, pipe.vae_latent_channels, frames, self.height // ratio, self.width // ratio),
+                "audio": (pipe.audio_channels * audio_latent_num_frames(self.frames), pipe.audio_latent_channels),
+            }, metrics=self.metrics, digest_key="noise_sha256")
+            # The sampler draws packed rows, but the pipeline takes channel-first audio.
+            audio = arrays["audio"].reshape(pipe.audio_channels, -1, pipe.audio_latent_channels)
+            noise = {"latents": arrays["video"], "audio_latents": audio.transpose(1, 2)}
         pipe.update_components(transformer=dit, **{
-            name: self.scheduler(MiniMaxH3Scheduler.from_pretrained(str(root / name), local_files_only=True))
-            for name in ("scheduler", "audio_scheduler")
+            name: self.scheduler(MiniMaxH3Scheduler.from_pretrained(str(root / name), local_files_only=True), modality)
+            for name, modality in (("scheduler", "video"), ("audio_scheduler", "audio"))
         })
         self.active = pipe
         z = pipe(
             prompt_embeds=prompt_embeds, text_token_tags=text_token_tags,
             height=self.height, width=self.width, num_frames=self.frames, num_inference_steps=self.request.steps,
             generator=torch.Generator(device="cpu").manual_seed(self.request.seed),
-            output=["latents", "audio_latents"],
+            output=["latents", "audio_latents"], **noise,
         )
         return z["latents"], z["audio_latents"]
 
@@ -116,9 +135,9 @@ class MiniMaxH3(VideoPipeline):
         self.active = decode
         decode.update_components(
             vae=AutoencoderKLMiniMaxH3.from_pretrained(
-                str(root / "vae"), dtype=torch.bfloat16, local_files_only=True).to(device),
+                str(root / "vae"), dtype=self.vae_dtype, local_files_only=True).to(device),
             audio_vae=AutoencoderKLMiniMaxH3Audio.from_pretrained(
-                str(root / "audio_vae"), dtype=torch.bfloat16, local_files_only=True).to(device),
+                str(root / "audio_vae"), dtype=self.vae_dtype, local_files_only=True).to(device),
         )
         out = decode(latents=latents, audio_latents=audio_latents, output_type="np",
                      output=["videos", "audio", "sampling_rate"])

@@ -5,10 +5,12 @@ from pathlib import Path
 
 import torch
 
+from .inputs import load_reference
 from .pipeline import VideoPipeline
 
 
 class Wan(VideoPipeline):
+    sigma_offset = 1
     defaults = (832, 480, 81, 16)
 
     @staticmethod
@@ -55,12 +57,20 @@ class Wan(VideoPipeline):
         dit = self.transformer(WanTransformer3DModel, "blocks")
         scheduler = UniPCMultistepScheduler.from_pretrained(root / "scheduler", local_files_only=True)
         self.active = WanPipeline(tokenizer=None, text_encoder=None, vae=None, scheduler=self.scheduler(scheduler), transformer=dit)
+        latents = None
+        if self.request.noise_file:
+            scale = self.active.vae_scale_factor_spatial
+            frames = (self.frames - 1) // self.active.vae_scale_factor_temporal + 1
+            shape = (1, dit.config.in_channels, frames, self.height // scale, self.width // scale)
+            latents = load_reference(
+                self.request.noise_file, {"video": shape}, metrics=self.metrics, digest_key="noise_sha256",
+            )["video"]
         return self.active(
             prompt_embeds=positive, negative_prompt_embeds=negative, guidance_scale=5.0,
             width=self.width, height=self.height, num_frames=self.frames,
             num_inference_steps=self.request.steps,
             generator=torch.Generator(device="cpu").manual_seed(self.request.seed),
-            output_type="latent",
+            output_type="latent", latents=latents,
         ).frames
 
     def decode(self, latents):
@@ -68,13 +78,13 @@ class Wan(VideoPipeline):
         from diffusers.video_processor import VideoProcessor
 
         vae = AutoencoderKLWan.from_pretrained(
-            self.request.model / "vae", torch_dtype=torch.float32, local_files_only=True
+            self.request.model / "vae", torch_dtype=self.vae_dtype, local_files_only=True
         ).to(self.worker.device)
         self.active = vae
         vae.enable_tiling()
         shape = (1, vae.config.z_dim, 1, 1, 1)
         mean = latents.new_tensor(vae.config.latents_mean).view(shape)
         inv_std = 1.0 / latents.new_tensor(vae.config.latents_std).view(shape)
-        video = vae.decode(latents / inv_std + mean, return_dict=False)[0]
+        video = vae.decode((latents / inv_std + mean).to(self.vae_dtype), return_dict=False)[0]
         frames = VideoProcessor(vae_scale_factor=8).postprocess_video(video, output_type="np")[0]
         self.write(frames)
