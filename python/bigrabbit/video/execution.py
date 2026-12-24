@@ -1,4 +1,4 @@
-"""Capture only the DiT calls made by a single offline request."""
+"""DiT capture and replay on fixed transformer storage."""
 
 from functools import wraps
 import logging
@@ -18,10 +18,44 @@ def _signature(value):
     raise TypeError(f"unsupported graph input {type(value).__name__}")
 
 
+class GraphCache:
+    """Small LRU per worker. Tree specs support equality but needn't be hashable."""
+
+    def __init__(self, capacity):
+        if capacity < 1:
+            raise ValueError("graph cache size must be positive")
+        self.capacity = capacity
+        self.entries = []
+
+    def prepare(self, runner, values, spec):
+        metrics = runner.metrics
+        key = (metrics["width"], metrics["height"], metrics["frames"], spec,
+               [_signature(v) for v in values])
+        for i in range(len(self.entries)):
+            if self.entries[i][0] == key:
+                _, graph, inputs, outputs = self.entries[i]
+                self.entries.append(self.entries.pop(i))
+                runner.spec, runner.signature = key[-2:]
+                runner.graph, runner.inputs, runner.outputs = graph, inputs, outputs
+                if runner.stream and not runner.events:
+                    # H3 already primed block zero in its eager first pass.
+                    runner.stream.reset()
+                    runner.stream.prime()
+                metrics["graph_cache_hit"] = True
+                return
+        if len(self.entries) == self.capacity:
+            # Previous requests are drained before the next request starts.
+            self.entries.pop(0)
+            metrics["graph_evictions"] = 1
+        runner._capture(values, spec)
+        self.entries.append((key, runner.graph, runner.inputs, runner.outputs))
+
+
 class ForwardRunner:
     """Fixed model and storage for one pipeline stage. Unbind before releasing weights."""
 
-    def __init__(self, model, stream, metrics, *, recapture_after_first=False):
+    def __init__(self, model, stream, metrics, *, recapture_after_first=False, cache=None):
+        self.cache = cache
         self.recapture_after_first = recapture_after_first
         self.model = model
         self.stream = stream
@@ -83,13 +117,19 @@ class ForwardRunner:
             self.stream.reset()
 
     def __call__(self, *args, **kwargs):
-        if self.metrics["execution"].endswith("-graph"):
+        # H3's first call has a shared timestep. Only the two-timestep
+        # layout repeats, so serve the first call eagerly on the cyclic stream.
+        first = self.cache is not None and self.recapture_after_first and not self.events
+        if not first and self.metrics["execution"].endswith("-graph"):
             values, spec = tree_flatten((args, kwargs))
             try:
                 if self.graph is None:
-                    self._capture(values, spec)
+                    if self.cache is None:
+                        self._capture(values, spec)
+                    else:
+                        self.cache.prepare(self, values, spec)
                 elif self.spec != spec or self.signature != [_signature(v) for v in values]:
-                    if self.recapture_after_first and len(self.events) == 1 and self.spec == spec:
+                    if self.cache is None and self.recapture_after_first and len(self.events) == 1 and self.spec == spec:
                         # Replays return clones. Drain the first replay before retiring
                         # its storage, then warm up and prime for the steady layout.
                         torch.cuda.current_stream().synchronize()

@@ -18,6 +18,7 @@ br <command> [args]
 | `br launch` | Configure and launch a coding agent against a server |
 | `br checkpoint` | Convert a Hugging Face checkpoint to the BRW fast-load format |
 | `br bench bw` | Measure CPU vs PCIe bandwidth to choose the MoE backend |
+| `br serve --video` | Keep a single-GPU video worker running for repeated HTTP requests |
 | `br video`, `br generate` | Generate an MP4 with Wan2.1 or MiniMax-H3 on one GPU |
 
 `br --version` prints the installed version. Every command supports `--help`.
@@ -449,6 +450,40 @@ on and the worker count (`--cpu-threads`, which `br serve` reads as `--moe-cpu-t
 server with another CPU pool ignores the profile with a warning and measures again at
 startup, for `--moe-backend auto` and for `hybrid` with `--moe-hybrid-max-fetch -1`. If that
 measurement fails, `--moe-hybrid-max-fetch -1` uses a fixed cap of 1.
+
+## br serve --video
+
+Install the [video extra](install.md#video-generation) and point the server at
+one local Wan2.1 or MiniMax-H3 snapshot. Put `--video` directly after `serve`.
+The example keeps up to two CUDA graphs for alternating layouts.
+
+```bash
+br serve --video --model /models/MiniMax-H3 --gpu 0 \
+  --execution streamed-graph --graph-cache-size 2 --port 8000
+```
+
+From another terminal, send a request and save the MP4 and response headers.
+
+```bash
+curl --fail -D headers.txt -o clip.mp4 http://127.0.0.1:8000/v1/videos \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Rain falls on a tin roof.","width":832,"height":480,"frames":124,"steps":50,"seed":42}'
+```
+
+The JSON body accepts a required prompt and optional dimensions, frames,
+steps and seed with the same defaults as `br video`. Supply width and height
+together. Use `GET /health` to see the number of pending requests. The server
+runs one request at a time. `--max-pending` defaults to two including the
+running request. Further requests receive HTTP 429. The API has no authentication
+or Safety review. Keep the default `--host 127.0.0.1` on trusted machines.
+
+**Choosing a mode.** Start with `streamed-cyclic` (default) for changing
+resolutions, frame counts or prompt lengths. It avoids graph warmup and capture
+delay on each new layout. Try `streamed-graph` for repeated layouts and check
+the `X-BigRabbit-Metrics` response header for `graph_cache_hit`, `graph_captures`
+and `graph_replays`. `--graph-cache-size` defaults to one. Larger caches can
+reduce evictions at the cost of VRAM. `streamed-eager` disables cross-forward
+prefetch. See [cache behavior](engine.md#persistent-video-serving).
 
 ## br video
 

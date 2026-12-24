@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import torch
-from accelerate import init_empty_weights
 
 from .pipeline import VideoPipeline
 
@@ -23,9 +22,13 @@ class Wan(VideoPipeline):
                 and not metadata.get("transformer_2")
                 and metadata.get("scheduler") == ["diffusers", "UniPCMultistepScheduler"])
 
-    def generate(self) -> Path:
-        if self.width % 16 or self.height % 16 or (self.frames - 1) % 4:
+    @staticmethod
+    def validate_shape(width, height, frames):
+        if width % 16 or height % 16 or (frames - 1) % 4:
             raise ValueError("Wan requires width and height divisible by 16 and 4n+1 frames")
+
+    def generate(self) -> Path:
+        self.validate_shape(self.width, self.height, self.frames)
         prompt = self.stage("encode", self.encode)
         latents = self.stage("denoise", self.denoise, *prompt)
         del prompt
@@ -49,12 +52,7 @@ class Wan(VideoPipeline):
         from diffusers import UniPCMultistepScheduler, WanPipeline, WanTransformer3DModel
 
         root = self.request.model
-        config = WanTransformer3DModel.load_config(root / "transformer", local_files_only=True)
-        with init_empty_weights(include_buffers=False):
-            dit = WanTransformer3DModel.from_config(config)
-        self.active = dit
-        dit.rope.to(self.worker.device)
-        self.bind(dit, "blocks")
+        dit = self.transformer(WanTransformer3DModel, "blocks")
         scheduler = UniPCMultistepScheduler.from_pretrained(root / "scheduler", local_files_only=True)
         self.active = WanPipeline(tokenizer=None, text_encoder=None, vae=None, scheduler=self.scheduler(scheduler), transformer=dit)
         return self.active(

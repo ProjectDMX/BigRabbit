@@ -143,3 +143,25 @@ encodes, denoises and decodes in three stages; each stage drains the worker and 
 models before the next one loads. Its text encoder and denoiser stream their layers through
 `runtime/dense.py`; sampling, the packed layout and decoding are the upstream Diffusers steps.
 The video path has no text scheduler, KV cache or Safety monitor.
+
+## Persistent video serving
+
+`br serve --video` starts one worker on a dedicated thread. The first request
+loads the diffusion transformer (DiT), its pinned host weights and GPU staging
+slots. Later requests reuse that storage. Each request builds fresh schedulers,
+prompt embeddings, generators and outputs. Text encoding and decoding still
+load their own models and release them at stage boundaries. Allow memory for
+those stages alongside the retained transformer and any captured graphs.
+
+The graph cache belongs to that worker and checkpoint. A hit requires matching
+width, height, frame count, nested argument structure, scalar arguments, tensor
+shapes, strides, devices and dtypes. Input buffers are refreshed on each replay.
+A new seed can reuse a graph. A different token count can require a new one
+even at the same resolution. The least recently used entry is dropped before
+capturing at capacity. A failed request drains the worker and clears cached state.
+
+MiniMax-H3 starts with one shared timestep, then uses separate video and audio
+timesteps. In server graph mode, the first forward runs eagerly with cyclic
+prefetch. The second captures or reuses the steady layout. A two-point request
+has only one forward and skips capture. Wan can replay from its first forward.
+Graph hits remove setup time. Weight transfers still run on every forward.

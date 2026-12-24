@@ -1,4 +1,6 @@
-# Offline video benchmarks
+# Video benchmarks
+
+## Offline requests
 
 Use a dedicated GPU and a local snapshot. Run from the checkout with the
 [video extra](../../docs/install.md#video-generation). Choose a new results
@@ -55,3 +57,28 @@ copies, their intersection with kernels, and time covered by neither. This last
 value describes gaps in the traced graph. Other device activity may occupy them.
 H2D GB/s uses the union of transfer intervals. Inspect the timeline for event
 dependencies before attributing stalls to PCIe.
+
+## Persistent requests
+
+Start a fresh [video server](../../docs/cli.md#br-serve---video) with
+`--execution streamed-graph --graph-cache-size 2`. For H3, run
+
+```bash
+python benchmarks/video/serve.py --results graph.jsonl --repeat 3 \
+  --width 832 --height 480 --frames 124 --steps 50 --alternate-width 864
+```
+
+Restart with `--execution streamed-cyclic` and repeat with `--results cyclic.jsonl`.
+For Wan, use a compatible frame count such as 81. The client measures each HTTP
+request through receipt of the MP4, excluding server startup. It records one
+JSON line per response, including SHA-256 and server timings. Repeated identical
+requests must return identical bytes. Compare hashes between modes on the same
+machine and software stack.
+
+Compare repeats separately from the first request, which includes transformer
+loading. With an alternate width the client also measures a new shape, a return
+to the original shape and a changed seed. Set `--switch-steps` to shorten those
+three trials. Compare only trials with matching settings. A one-entry cache
+should evict the original layout when the width changes. Check captures,
+replays and fallback before attributing any speedup to graph reuse. Missing
+counters are zero. `steady_forward_ms` is the median after the first forward.

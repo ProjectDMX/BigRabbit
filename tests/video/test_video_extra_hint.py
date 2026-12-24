@@ -12,3 +12,10 @@ def test_video_without_extra_names_the_extra(tmp_path):
     assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
     assert "pip install 'bigrabbit[video]'" in result.stderr, result.stderr[-2000:]
     assert not out.exists()
+
+
+@needs_plain_python
+def test_video_server_without_extra(tmp_path):
+    result = run_cli(PLAIN_PYTHON, ["serve", "--video", "--model", str(tmp_path)], tmp_path)
+    assert result.returncode == 1
+    assert "pip install 'bigrabbit[video]'" in result.stderr

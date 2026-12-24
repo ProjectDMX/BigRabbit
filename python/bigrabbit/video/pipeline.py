@@ -1,10 +1,11 @@
-"""One request owns one model stage at a time."""
+"""Per-request video stages with optional worker-owned transformer storage."""
 
 from functools import wraps
 import gc
 import time
 
 import torch
+from accelerate import init_empty_weights
 
 from .execution import ForwardRunner
 from .weights import load
@@ -16,6 +17,7 @@ class VideoPipeline:
     def __init__(self, request, worker):
         self.request, self.worker = request, worker
         self.active = None
+        self.cache = None
         self.runner = None
         self.scheduler_events = []
         w, h, f, self.fps = self.defaults
@@ -23,20 +25,33 @@ class VideoPipeline:
         self.metrics = dict(width=self.width, height=self.height, frames=self.frames, fps=self.fps,
                             execution=request.execution, forwards=0)
 
-    def bind(self, dit, layers, *, recapture_after_first=False):
+    def transformer(self, cls, layers, *, recapture_after_first=False):
         start = time.perf_counter()
-        stream = load(dit, layers, self.request.model / "transformer", self.worker.device,
-                      mode=self.request.execution)
-        self.metrics.update(dit_load_s=time.perf_counter() - start,
+        hit = self.cache is not None and self.cache.transformer is not None
+        if hit:
+            dit, stream = self.cache.transformer
+        else:
+            folder = self.request.model / "transformer"
+            config = cls.load_config(folder, local_files_only=True)
+            with init_empty_weights(include_buffers=False):
+                dit = cls.from_config(config)
+            dit.rope.to(self.worker.device)
+            stream = load(dit, layers, folder, self.worker.device, mode=self.request.execution)
+            if self.cache is not None:
+                self.cache.transformer = dit, stream
+        self.active = dit
+        self.metrics.update(dit_cache_hit=hit, dit_load_s=time.perf_counter() - start,
                             pinned_bytes=stream.host_bytes if stream else 0,
                             slot_bytes=stream.device_bytes if stream else 0)
 
         if stream and self.request.execution == "streamed-cyclic" and not stream.cyclic:
             self.metrics.update(execution="streamed-eager", fallback="odd layer count")
-        self.runner = ForwardRunner(dit, stream, self.metrics, recapture_after_first=recapture_after_first)
+        self.runner = ForwardRunner(dit, stream, self.metrics, recapture_after_first=recapture_after_first,
+                                    cache=self.cache.graphs if self.cache is not None else None)
+        return dit
 
     def scheduler(self, scheduler):
-        if self.request.metrics is None:
+        if self.request.metrics is None and self.cache is None:
             return scheduler
         step = scheduler.step
 

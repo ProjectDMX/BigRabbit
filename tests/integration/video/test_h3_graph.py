@@ -12,7 +12,7 @@ def test_h3_replay(tmp_path):
     from accelerate import init_empty_weights
     from diffusers import MiniMaxH3Transformer3DModel
 
-    from bigrabbit.video.execution import ForwardRunner
+    from bigrabbit.video.execution import ForwardRunner, GraphCache
     from bigrabbit.video.weights import load
 
     torch.manual_seed(56)
@@ -51,3 +51,19 @@ def test_h3_replay(tmp_path):
     assert "fallback" not in metrics
     assert metrics["graph_captures"] == 2
     assert metrics["graph_replays"] == 101
+
+    # Serve two more requests with different prompt embeddings, sharing the
+    # transformer and the graph for the native two-timestep layout.
+    cache = GraphCache(1)
+    for hit in (False, True):
+        metrics = dict(execution="streamed-graph", forwards=0, width=96, height=96, frames=124)
+        runner = ForwardRunner(dit, stream, metrics, recapture_after_first=True, cache=cache)
+        inputs["encoder_hidden_states"] = torch.randn_like(inputs["encoder_hidden_states"])
+        for values in ([0.0], [0.5, 0.0], [0.7, 0.0]):
+            inputs["timestep"] = torch.tensor(values, device="cuda")
+            inputs["timestep_indices"] = rows % len(values)
+            torch.testing.assert_close(dit(**inputs), reference(**inputs), rtol=0, atol=0)
+        runner.close()
+        assert metrics.get("graph_cache_hit", False) == hit
+        assert metrics.get("graph_captures", 0) == int(not hit)
+        assert metrics["graph_replays"] == 2

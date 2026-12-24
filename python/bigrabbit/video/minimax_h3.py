@@ -1,6 +1,6 @@
 """MiniMax-H3 text to video with stereo sound on one GPU.
 
-Encode, denoise and decode run one after another and never hold each other's models.
+Encode, denoise and decode run one after another with optional transformer reuse.
 The 50-layer text encoder and the 50-block denoiser stream their layers from pinned
 host memory; everything else is loaded to the GPU once.
 """
@@ -37,9 +37,13 @@ class MiniMaxH3(VideoPipeline):
             json.loads(manifest.read_text(encoding="utf-8")).get("_class_name") == "MiniMaxH3ModularPipeline"
         )
 
-    def generate(self) -> Path:
-        if self.width % 32 or self.height % 32 or self.frames % 17 != 5 or not 120 <= self.frames <= 360:
+    @staticmethod
+    def validate_shape(width, height, frames):
+        if width % 32 or height % 32 or frames % 17 != 5 or not 120 <= frames <= 360:
             raise ValueError("H3 needs width and height divisible by 32 and 17n+5 frames between 120 and 360")
+
+    def generate(self) -> Path:
+        self.validate_shape(self.width, self.height, self.frames)
         root = self.request.model
         missing = [name for name in COMPONENTS if not (root / name).is_dir()]
         if missing:
@@ -87,15 +91,8 @@ class MiniMaxH3(VideoPipeline):
         from diffusers import MiniMaxH3Scheduler, MiniMaxH3Transformer3DModel
         from diffusers.modular_pipelines.minimax_h3.modular_blocks_minimax_h3 import MiniMaxH3CoreDenoiseStep
 
-        root, device = self.request.model, self.worker.device
-        config = MiniMaxH3Transformer3DModel.load_config(root / "transformer", local_files_only=True)
-        with init_empty_weights(include_buffers=False):
-            dit = MiniMaxH3Transformer3DModel.from_config(config)
-        self.active = dit
-        dit.rope.to(device)
-        # Diffusers deduplicates the shared first timestep. Audio and video then
-        # diverge. Preserve both native shapes because padding changes BF16 results.
-        self.bind(dit, "transformer_blocks", recapture_after_first=True)
+        root = self.request.model
+        dit = self.transformer(MiniMaxH3Transformer3DModel, "transformer_blocks", recapture_after_first=True)
         pipe = MiniMaxH3CoreDenoiseStep().init_pipeline(str(root))
         pipe.update_components(transformer=dit, **{
             name: self.scheduler(MiniMaxH3Scheduler.from_pretrained(str(root / name), local_files_only=True))

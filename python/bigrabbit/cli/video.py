@@ -50,10 +50,7 @@ def main(argv: list[str] | None = None, prog: str = "br video") -> int:
     if ns.metrics and (not ns.metrics.parent.is_dir() or ns.metrics.resolve() == output.resolve()
                        or ns.metrics.is_dir()):
         p.error("--metrics needs a separate file in an existing directory")
-    missing = [name for name in ("diffusers", "accelerate", "av") if importlib.util.find_spec(name) is None]
-    if missing:
-        print(f"{prog} needs {', '.join(missing)}; install them with: pip install 'bigrabbit[video]'",
-              file=sys.stderr)
+    if not video_available(prog):
         return 1
     try:
         assign_gpu(ns.gpu)
@@ -66,3 +63,12 @@ def main(argv: list[str] | None = None, prog: str = "br video") -> int:
     print(generate(VideoRequest(ns.model.absolute(), ns.prompt, output, ns.seed, ns.steps,
                                 ns.width, ns.height, ns.frames, ns.execution, ns.metrics)))
     return 0
+
+
+def video_available(prog: str) -> bool:
+    missing = [name for name in ("diffusers", "accelerate", "av") if importlib.util.find_spec(name) is None]
+    if missing:
+        print(f"{prog} needs {', '.join(missing)}; install them with: pip install 'bigrabbit[video]'",
+              file=sys.stderr)
+        return False
+    return True

@@ -11,7 +11,7 @@ def _print_help(file: TextIO) -> None:
 
 Commands:
   start       Choose a model, start serving and open DSH Web
-  serve       Start the BigRabbit API server
+  serve       Start the BigRabbit API server (use serve --video for video generation)
   prepare-dense  Compile and select dense kernels before serving a model
   shell       Chat with a BigRabbit server in the terminal
   ctl         Query and manage a running BigRabbit server
@@ -36,6 +36,11 @@ def _run_start(argv: list[str]) -> int:
 
 
 def _run_serve(argv: list[str]) -> int:
+    if argv[:1] == ["--video"]:
+        from bigrabbit.server.video import main
+
+        return main(argv[1:])
+
     from bigrabbit.server import launch_server
 
     launch_server(argv=argv, prog="br serve")

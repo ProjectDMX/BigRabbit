@@ -90,3 +90,35 @@ def test_failed_capture_recovers_eager(tmp_path):
     runner.close()
     assert metrics["execution"] == "streamed-cyclic"
     assert metrics["fallback"]
+
+
+@torch.inference_mode()
+def test_persistent_replay_and_eviction(tmp_path):
+    from safetensors.torch import save_file
+
+    from bigrabbit.video.execution import ForwardRunner, GraphCache
+    from bigrabbit.video.weights import load
+
+    ref = Tiny(4).bfloat16().cuda()
+    save_file(ref.state_dict(), tmp_path / "model.safetensors")
+    with torch.device("meta"):
+        model = Tiny(4)
+    model._keep_in_fp32_modules = []
+    stream = load(model, "blocks", tmp_path, torch.device("cuda"), mode="streamed-graph")
+    cache = GraphCache(2)
+    # Revisit A before C. B must be evicted even with the same spatial dimensions.
+    for n, hit, evict in [(2, False, False), (2, True, False), (3, False, False),
+                          (2, True, False), (4, False, True), (3, False, True)]:
+        metrics = dict(execution="streamed-graph", forwards=0, width=96, height=96, frames=9)
+        runner = ForwardRunner(model, stream, metrics, cache=cache, recapture_after_first=True)
+        for i in range(4):
+            x = torch.randn(n, 16, device="cuda", dtype=torch.bfloat16)
+            t = torch.randn(1 if i == 0 else n, 1, device="cuda", dtype=x.dtype)
+            context = torch.randn_like(x)
+            torch.testing.assert_close(model(x, t, context), ref(x, t, context), atol=0, rtol=0)
+        runner.close()
+        assert metrics.get("graph_cache_hit", False) == hit
+        assert metrics.get("graph_captures", 0) == int(not hit)
+        assert metrics.get("graph_evictions", 0) == int(evict)
+        assert metrics["graph_replays"] == 3
+        assert len(cache.entries) <= 2
