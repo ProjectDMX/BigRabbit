@@ -142,7 +142,7 @@ runs the whole request inside the execution stream. [MiniMax-H3](../python/bigra
 encodes, denoises and decodes in three stages; each stage drains the worker and drops its
 models before the next one loads. Its text encoder and denoiser stream their layers through
 `runtime/dense.py`; sampling, the packed layout and decoding are the upstream Diffusers steps.
-The video path has no text scheduler, KV cache or Safety monitor.
+Video generation bypasses the text scheduler and KV cache.
 
 ## Persistent video serving
 

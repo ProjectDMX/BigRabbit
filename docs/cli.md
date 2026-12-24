@@ -480,8 +480,8 @@ lifetime. See [persistent comparisons](../benchmarks/video/README.md#compare-per
 
 Use `GET /health` to see the number of pending requests. The server
 runs one request at a time. `--max-pending` defaults to two including the
-running request. Further requests receive HTTP 429. The API has no authentication
-or Safety review. Keep the default `--host 127.0.0.1` on trusted machines.
+running request. Further requests receive HTTP 429. Keep the default
+`--host 127.0.0.1` for local access.
 
 **Choosing a mode.** Start with `streamed-cyclic` (default) for changing
 resolutions, frame counts or prompt lengths. It avoids graph warmup and capture
@@ -527,7 +527,7 @@ br video --model /models/MiniMax-H3 --gpu 0 --prompt "Rain falls on a tin roof b
 
 A failed stage exits nonzero. Graph fallback emits a warning and records the
 actual mode. The local video command has no HTTP API, batching, tensor
-parallelism, reference images or videos, editing or Safety review.
+parallelism, reference images or videos, or editing.
 
 ## Environment variables
 

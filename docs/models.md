@@ -289,4 +289,4 @@ The [model license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/12253298adb
 restricts where it may be used; check it before downloading. Defaults are 864×480,
 124 frames at 24 fps and 32 kHz stereo. Both dimensions must be multiples of 32.
 Use 17n + 5 frames within the 5–15 second duration range. There is no image, video or audio reference input,
-editing, negative prompt or content moderation. Text serving keeps its existing Safety settings.
+editing or negative prompt.
