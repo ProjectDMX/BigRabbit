@@ -29,6 +29,9 @@ Use the [serving clients](serving/) with a running server. The
 See [performance](../docs/performance.md) for the definitions of end-to-end
 output, prefill and decode rates.
 
+For a single-GPU example, see [Qwen4 Q4 on an RTX 4070](serving/qwen4-rtx4070.md).
+It compares BigRabbit and Strata at 1, 8 and 16 clients with distinct prompts, including BigRabbit's default AIMD concurrency against fixed slots.
+
 ### Compare MTP and DFlash2
 
 Start [Flash-Next](../docs/models.md#complete-hugging-face-checkpoints) with
