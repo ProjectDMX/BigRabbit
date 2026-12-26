@@ -11,6 +11,7 @@ from .frontend import (
     BaseFrontendMsg, BatchFrontendMsg, CacheRebuildReply, CacheStatusReply, UserReply,
 )
 from .tokenizer import (
+    PREFILL_MEMORY_EXHAUSTED,
     AbortMsg,
     BaseTokenizerMsg,
     BatchTokenizerMsg,
@@ -24,6 +25,7 @@ from .tokenizer import (
 )
 
 __all__ = [
+    "PREFILL_MEMORY_EXHAUSTED",
     "AbortMsg",
     "AbortBackendMsg",
     "BaseBackendMsg",

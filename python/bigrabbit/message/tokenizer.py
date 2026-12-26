@@ -147,3 +147,10 @@ class ErrorReplyMsg(BaseTokenizerMsg):
     # can react to "context_length_exceeded" or "monitoring_failed" without parsing prose.
     code: str | None = None
     engine_record: dict | None = None
+
+
+# Stable machine-readable ErrorReplyMsg code: this request's prefill exhausted the shared
+# activation arena, and only this request was rejected. The worker and every other request
+# keep running, so the failure is retryable; the API adapters answer it with 503 (see
+# server.generation.RETRYABLE_ERROR_CODES) instead of the usual 400 for a client error.
+PREFILL_MEMORY_EXHAUSTED = "prefill_memory_exhausted"

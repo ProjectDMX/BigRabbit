@@ -144,15 +144,22 @@ class Results:
     def can_emit(self, req: Req) -> bool:
         return req.table_idx != -1 and req not in self.retiring
 
-    def release(self, req: Req) -> None:
-        """The cache still needs the page table row when it returns the request's pages."""
+    def release(self, req: Req, *, live_state: bool | None = None) -> None:
+        """The cache still needs the page table row when it returns the request's pages.
+
+        ``live_state``: whether the request's own state is published as a resume point. None
+        derives it from the abort state (the historical behavior). A forward that died
+        mid-write releases with False: its state is half-written and must never become
+        resumable, while everything it owns (claimed pages, slots, table row) is still
+        returned."""
         if req.table_idx == -1:
             return
         if req.table_idx in self.cache.speculative_ends:
             self.cache.release_speculative(req, 0)
         self.cache.lend_due = True
-        self.cache.cache_req(req, finished=True,
-                             live_state=not (req.aborted and req in self.batches.pending))
+        if live_state is None:
+            live_state = not (req.aborted and req in self.batches.pending)
+        self.cache.cache_req(req, finished=True, live_state=live_state)
         self.batches.table.free(req.table_idx)
         req.table_idx = -1
 

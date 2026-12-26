@@ -186,7 +186,14 @@ class Scheduler(SchedulerIOMixin):
         if self.selector is not None and self.prefill_manager.runnable:
             self._process_last_outputs(self._inflight)
             self._inflight = []
-        data = self._launch(self._schedule_next_batch(), overlap=True)
+        forward_input = self._schedule_next_batch()
+        data = None
+        try:
+            data = self._launch(forward_input, overlap=True)
+        except torch.OutOfMemoryError as exc:
+            self._recover_prefill_oom(
+                exc, forward_input.batch if forward_input is not None else None,
+                "prefill batch")
         self.worker.wait_for_execution()
         self._process_last_outputs(self._inflight)
         self._end_turn([data] if data is not None else [])
@@ -209,7 +216,13 @@ class Scheduler(SchedulerIOMixin):
         self._begin_turn(False)
         self._relieve()
         forward_input = self._schedule_next_batch()
-        ongoing_data = self._launch(forward_input, overlap=False)
+        ongoing_data = None
+        try:
+            ongoing_data = self._launch(forward_input, overlap=False)
+        except torch.OutOfMemoryError as exc:
+            self._recover_prefill_oom(
+                exc, forward_input.batch if forward_input is not None else None,
+                "prefill batch")
         self._process_last_data(ongoing_data)
         self._end_turn([])
 
@@ -256,8 +269,18 @@ class Scheduler(SchedulerIOMixin):
             if required > self.prefill_budget:
                 batch = self.prefill_manager.schedule_next_batch(required, allowed_uids={uid}, max_reqs=1)
                 if batch is not None:
-                    return self._forward_direct_resident_batch(batch)
-                return self.flow.decode(decode) if decode is not None else []
+                    try:
+                        return self._forward_direct_resident_batch(batch)
+                    except torch.OutOfMemoryError as exc:
+                        self._recover_prefill_oom(exc, batch, "image prefill")
+                        return []
+                if decode is None:
+                    return []
+                try:
+                    return self.flow.decode(decode)
+                except torch.OutOfMemoryError as exc:
+                    self._recover_prefill_oom(exc, decode, "decode")
+                    return []
             pending_rows = sum(p.input_len - (p.chunked_req.cached_len if p.chunked_req else 0)
                                for p in self.prefill_manager.pending_list)
             geometry = executor.geometry(pending_rows, self.prefill_budget, decode, required)
@@ -276,8 +299,16 @@ class Scheduler(SchedulerIOMixin):
                         batch, token_budget=self.prefill_budget,
                         continuation_uids=continuation_uids):
                     mixed = compose_mixed_batch(list(decode.reqs) if decode else [], batch)
-                    return self._forward_direct_resident_batch(mixed)
-                self.flow.open_wave(batch, geometry, decode)
+                    try:
+                        return self._forward_direct_resident_batch(mixed)
+                    except torch.OutOfMemoryError as exc:
+                        self._recover_prefill_oom(exc, mixed, "direct prefill")
+                        return []
+                try:
+                    self.flow.open_wave(batch, geometry, decode)
+                except torch.OutOfMemoryError as exc:
+                    self._recover_prefill_oom(exc, batch, "wave open")
+                    return []
                 self._report_prompt_admissions(batch)
                 # The wave's pages are allocated now; no reply comes until its last tile.
                 cache = self._cache_status()
@@ -285,7 +316,11 @@ class Scheduler(SchedulerIOMixin):
                                                  self.flow.status.ranks(cache))])
         if executor.active:
             batch = executor.prefill_batch
-            outputs = self.flow.advance_wave()
+            try:
+                outputs = self.flow.advance_wave()
+            except torch.OutOfMemoryError as exc:
+                self._recover_prefill_oom(exc, batch, "wave advance")
+                return []
             if not executor.active:
                 for req in batch.reqs:
                     if req.aborted:
@@ -294,7 +329,13 @@ class Scheduler(SchedulerIOMixin):
                 self._closed_wave = batch
             return outputs
         batch = self.decode_manager.schedule_next_batch()
-        return self.flow.decode(batch) if batch is not None else []
+        if batch is None:
+            return []
+        try:
+            return self.flow.decode(batch)
+        except torch.OutOfMemoryError as exc:
+            self._recover_prefill_oom(exc, batch, "decode")
+            return []
 
     def _next_image_block(self) -> tuple[int | None, int]:
         if self.image_prefill_limit:
@@ -558,9 +599,15 @@ class Scheduler(SchedulerIOMixin):
             self._running_uids = uids
             self.send_result([CacheStatusMsg(running_uids=sorted(uids))])
 
-    def _fail_request(self, uid: int, error: str, req: Req | None) -> None:
+    def _fail_request(self, uid: int, error: str, req: Req | None, *,
+                      code: str = "context_length_exceeded",
+                      live_state: bool | None = None) -> None:
         """End a request with a public error. A running one's resources go when no batch reads
-        them (now, or at the drain of the batch it is in, like an abort)."""
+        them (now, or at the drain of the batch it is in, like an abort).
+
+        ``code``: the stable machine-readable reason on the wire. ``live_state``: forwarded to
+        the resource release -- False for a request whose forward died mid-write, whose state
+        must not become resumable (see _recover_prefill_oom)."""
         self._primary_prefill_tokens.pop(uid, None)
         record = self._engine_record(uid)
         self.flow.results.cancel(uid, error)
@@ -568,8 +615,8 @@ class Scheduler(SchedulerIOMixin):
             req.aborted = True
             self.decode_manager.remove_req(req)
             if req not in self._inflight_reqs():
-                self._free_req_resources(req)
-        self.send_result([ErrorReplyMsg(uid=uid, error=error, code="context_length_exceeded",
+                self._free_req_resources(req, live_state=live_state)
+        self.send_result([ErrorReplyMsg(uid=uid, error=error, code=code,
                                         engine_record=record)])
 
     def _inflight_reqs(self) -> set:
@@ -697,10 +744,71 @@ class Scheduler(SchedulerIOMixin):
         else:
             self._pending_rebuild = msg
 
-    def _free_req_resources(self, req: Req) -> None:
-        self.flow.results.release(req)
+    def _free_req_resources(self, req: Req, *, live_state: bool | None = None) -> None:
+        self.flow.results.release(req, live_state=live_state)
         if self.pause_manager is not None:
             self.pause_manager.finish(req.uid)
+
+    # ------------------------------------------------------------------
+    # Prefill-activation OOM: reject the one request, keep the worker alive.
+    #
+    # A fresh prefill that cannot grow the shared activation arena raises
+    # torch.OutOfMemoryError from inside the model forward (kernel/ggml.py's
+    # torch.empty through the C++ arena's TORCH_CHECK). Uncaught, it unwinds
+    # run_forever, the worker process exits, and the frontend takes the whole
+    # API down with it -- one request kills the service. These handlers turn
+    # that into a per-request rejection: the wave executor has already
+    # abandoned the failed wave's expert session (ResidentWaveExecutor's own
+    # except calls _abandon), so here we fail the failed batch's requests
+    # through the regular _fail_request/ErrorReplyMsg path and let the round
+    # finish normally -- the round end's finish_prefill/return_prefill hands
+    # the arena's borrowed expert slots back once the failed forward's tensors
+    # are gone (the exception's frames, and with them its tensor references,
+    # are dropped when the except block ends; gc.collect drops any cycles).
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _prefill_oom_error(exc: BaseException) -> str:
+        """Client-facing text for a request whose forward ran out of activation memory:
+        what happened, that the server kept serving, and that retrying is sensible."""
+        return (f"this request's prefill ran out of GPU activation memory "
+                f"({type(exc).__name__}: {exc}). The request was rejected; the server and "
+                f"its other requests kept running. Retryable: shorten the prompt, or retry "
+                f"after in-flight load drains.")
+
+    def _recover_prefill_oom(self, exc: BaseException, batch: Batch | None,
+                             stage: str) -> None:
+        """Handle a torch.OutOfMemoryError raised by one forward step.
+
+        Fails the requests that step was serving -- a prefill batch's prefill members
+        (decode riders of a mixed batch keep running: their committed state is valid and
+        the next round re-runs them), a decode-only batch's own requests -- and returns
+        nothing, so the scheduler round completes and the arena claims are released at
+        its end. Multi-rank deployments propagate: peers may still be inside a model
+        collective (the engine's memory probe makes the same distinction)."""
+        if self.config.tp_info.size > 1:
+            raise  # Peers may still be inside a model collective.
+        import gc
+        import traceback
+
+        from bigrabbit.message import PREFILL_MEMORY_EXHAUSTED
+
+        logger.error("Prefill OOM at %s: %s\n%s", stage, exc, traceback.format_exc())
+        if batch is None:
+            return
+        error = self._prefill_oom_error(exc)
+        targets = batch.prefill_reqs if batch.has_prefill else batch.reqs
+        failed: list[int] = []
+        for req in targets:
+            uid = req.uid
+            # A continuation chunk still queued would otherwise be re-admitted later.
+            self.prefill_manager.abort_req(uid)
+            self._fail_request(uid, error, req, code=PREFILL_MEMORY_EXHAUSTED,
+                               live_state=False)
+            failed.append(uid)
+        logger.error("Prefill OOM (%s) rejected %d request(s): %s; worker continues",
+                     stage, len(failed), failed)
+        gc.collect()
 
     def _reply_rebuild(self, request_id: str, status: str, error: str | None = None) -> None:
         snapshot = self.flow.status.rebuilt(self._cache_status())
