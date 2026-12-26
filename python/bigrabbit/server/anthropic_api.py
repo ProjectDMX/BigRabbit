@@ -35,7 +35,7 @@ from .anthropic_models import (
     AnthropicUsage,
 )
 from .generation import (
-    BACKEND_UNAVAILABLE,
+    RETRYABLE_ERROR_CODES,
     unavailable_reason,
     FORCED_TOOL_CALLS,
     KEEPALIVE,
@@ -624,7 +624,7 @@ def _validation_error_message(exc: RequestValidationError) -> str:
 
 
 def _generation_error(exc: GenerationError) -> tuple[int, str]:
-    if exc.code == BACKEND_UNAVAILABLE:
+    if exc.code in RETRYABLE_ERROR_CODES:
         return 503, "overloaded_error"
     return 400, "invalid_request_error"
 

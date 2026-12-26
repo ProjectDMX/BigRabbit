@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bigrabbit.core import SamplingParams
-from bigrabbit.message import TokenizeMsg
+from bigrabbit.message import PREFILL_MEMORY_EXHAUSTED, TokenizeMsg
 from bigrabbit.tokenizer.tokenize import text_content
 from bigrabbit.mm.media import resolve_images
 from bigrabbit.protocol.function_call_parser import FunctionCallParser, ToolCallItem
@@ -42,6 +42,12 @@ from .reasoning_parser import (
 
 
 BACKEND_UNAVAILABLE = "backend_unavailable"
+
+# Error codes whose failure is server-side and retryable rather than a client mistake: the
+# request alone failed, the server keeps serving, and a client may back off and retry. The
+# adapters answer these with 503 (``overloaded_error``/``server_error``) instead of 400.
+# PREFILL_MEMORY_EXHAUSTED: this request's prefill exhausted the shared activation arena.
+RETRYABLE_ERROR_CODES = frozenset((BACKEND_UNAVAILABLE, PREFILL_MEMORY_EXHAUSTED))
 
 
 class GenerationError(Exception):

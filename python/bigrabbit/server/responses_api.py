@@ -59,7 +59,7 @@ from pydantic import BaseModel, ConfigDict
 
 from bigrabbit.mm.media import image_url, check_media_type
 from .generation import (
-    BACKEND_UNAVAILABLE,
+    RETRYABLE_ERROR_CODES,
     unavailable_reason,
     DEFAULT_MAX_OUTPUT_TOKENS,
     FORCED_TOOL_CALLS,
@@ -713,7 +713,8 @@ async def responses_stream_generator(
         for f in close_current():
             yield f
         # Responses has a closed error-code set. Keep context errors distinct for Codex.
-        code = "server_error" if exc.code == BACKEND_UNAVAILABLE else exc.code or "server_error"
+        code = ("server_error" if exc.code in RETRYABLE_ERROR_CODES
+                else exc.code or "server_error")
         yield _sse(ResponseFailedEvent(
             type="response.failed", sequence_number=seq.next(),
             response=_response_obj(
@@ -761,7 +762,7 @@ def _unapplied_control(req: ResponsesRequest) -> str | None:
 
 
 def _error_response(status_code: int, message: str, code: str | None = None) -> JSONResponse:
-    if code == BACKEND_UNAVAILABLE:
+    if code in RETRYABLE_ERROR_CODES:
         status_code = 503
     kind = "server_error" if status_code == 503 else "invalid_request_error"
     return JSONResponse(
