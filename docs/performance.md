@@ -174,3 +174,13 @@ The README pairs input speed on LongBench LCC with the engine’s standalone dec
 </details>
 
 [Run data and commands](data/serving-0.0.2.csv) · [Datasets and scripts](../benchmarks/serving/throughput/)
+
+## Community leaderboard
+
+Each GPU and model pair shows its highest average output rate over a complete run. [Submit a result →](https://github.com/ProjectDMX/BigRabbit/issues/new?template=6-benchmark.yml)
+
+### RTX 4070 · 12 GB
+
+| Model | Max tok/s | Quantization | Contributor | Window | Dataset | Concurrency |
+|:---|---:|:---|:---|---:|:---|:---|
+| Qwen4-35B-A3B | **214.9** | UD-Q4_K_XL | [Joseph Ao](https://github.com/killerfrost22) · [#6](../benchmarks/serving/qwen4-rtx4070.md) | 180 s | MATH | 16 fixed |

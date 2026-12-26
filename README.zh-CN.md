@@ -67,7 +67,7 @@ Linux x86-64 · NVIDIA Ampere 及更新架构 · CUDA 13 · [内存与显存需�
 
 <sub>RTX 5090 · tok/s · 大白兔 Q4 固定 32 路，单次 5 分钟<br>上下文上限 · 大白兔与 Strata 256K · FreeToken 32K · [数据与复现](docs/zh-CN/performance.md#并发吞吐)</sub>
 
-[性能测试 →](docs/zh-CN/performance.md) · [智能体工作负载](docs/zh-CN/performance.md#智能体工作负载) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
+[性能测试 →](docs/zh-CN/performance.md) · [智能体工作负载](docs/zh-CN/performance.md#智能体工作负载) · [社区实测榜](docs/zh-CN/performance.md#社区实测榜) · [Big&nbsp;Rabbit&nbsp;Ride&nbsp;↗](assets/readme/rabbit-ride-demo.mp4)
 
 <details>
 <summary><strong>单请求预填与解码</strong></summary>

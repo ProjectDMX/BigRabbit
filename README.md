@@ -65,7 +65,7 @@ BigRabbit delivers **SOTA single-request performance** and uses dynamic right-si
 
 <sub>RTX 5090 · tok/s · BigRabbit Q4 · 32 fixed slots · one 5-minute run<br>Context limits · BigRabbit and Strata 256K · FreeToken 32K · [Data and scripts](docs/performance.md#sustained-throughput)</sub>
 
-[Benchmarks →](docs/performance.md) · [Agent workloads](docs/performance.md#agent-workloads) · [Big Rabbit Ride ↗](assets/readme/rabbit-ride-demo.mp4)
+[Benchmarks →](docs/performance.md) · [Agent workloads](docs/performance.md#agent-workloads) · [Community leaderboard](docs/performance.md#community-leaderboard) · [Big&nbsp;Rabbit&nbsp;Ride&nbsp;↗](assets/readme/rabbit-ride-demo.mp4)
 
 <details>
 <summary><strong>Single-request prefill and decode</strong></summary>
