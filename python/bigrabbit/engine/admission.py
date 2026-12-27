@@ -268,7 +268,7 @@ class PrefillAdder:
             landing = cache.landing(captures, start, pending.input_len, handle.cached_len)
             prefix = handle.get_matched_indices() if new else cache.rows[pending.chunked_req.table_idx, :start]
             size = cache.fit_wave(self.loan, prefix, remaining, alignment, live + len(landing),
-                                  self.table_manager if new else None, workspace(self.loan.local_rows))
+                                  self.table_manager if new else None, workspace)
             self.token_budget = size
 
         reclaim_prefix = None

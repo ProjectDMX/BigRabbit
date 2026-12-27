@@ -253,8 +253,11 @@ class MTPRuntime:
             c["streams"][:rows], self.engine.model.model.embed_tokens.forward(c["tokens"][:rows]),
             positions, write)
 
-    def _init_inputs(self, capacity: int) -> None:
-        """Static inputs of the draft steps for up to ``capacity`` rows (one per request)."""
+    def _init_inputs(self) -> None:
+        """Prepare one row per request before a draft can run on borrowed prefill memory."""
+        if self.ints is not None:  # FP8 selection may have prepared the inputs before capture.
+            return
+        capacity = self.engine.config.max_running_req
         device, tail = self.engine.device, self._tail()
         self.draft = self.engine.attn_backend.create_mtp_draft(self.mtp.layer_id, capacity, shift=1)
         self.ints = _IntRegions(dict(
@@ -275,8 +278,6 @@ class MTPRuntime:
         staged tokens stay), into the static inputs every draft step reads. A row drafts
         ``count`` tokens; the batch runs its longest count, so a shorter row's later steps hold
         its last position instead of running on past the rope table."""
-        if self.ints is None:
-            self._init_inputs(self.engine.config.max_running_req)
         n, width = len(reqs), self.engine.page_table.shape[1]
         ints, inputs = self.ints, self.inputs
         ints.fill(**self._plan(self.draft, reqs, firsts, [first + 1 for first in firsts]),
@@ -359,6 +360,7 @@ class MTPRuntime:
         counts they run in each phase. Returns the number of forwards."""
         dummy = self.engine.dummy_req
         n = max(requests)
+        self._init_inputs()
         self.stage([dummy] * n, [0] * n, [1] * n, [0] * n, None)
         for rows in requests:
             batch = Batch([dummy] * rows, decode_size=rows)
@@ -375,9 +377,10 @@ class MTPRuntime:
     def capture_graphs(self, runner) -> None:
         """Draft-step and greedy-round graphs, plus small prefill history writes, over the dummy request:
         its rows write only the dummy page and the padding state slot."""
+        before = torch.cuda.memory_reserved(self.engine.device)
+        self._init_inputs()
         if runner.speculative is None:
             return
-        before = torch.cuda.memory_reserved(self.engine.device)
         sizes = runner.speculative.batch_sizes
         dummy = runner.dummy_req
         self.stage([dummy] * sizes[-1], [0] * sizes[-1], [1] * sizes[-1], [0] * sizes[-1], None)

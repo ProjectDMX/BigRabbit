@@ -226,7 +226,11 @@ class Scheduler(SchedulerIOMixin):
             # Riders keep their page-table entries for the whole wave.
             self._relieve()
 
-        outputs = self._wave_step()
+        deferred = self._finish_wave_step(self._wave_step())
+        self._end_turn(deferred)
+
+    def _finish_wave_step(self, outputs: list[ForwardData]) -> list[ForwardData]:
+        """Drop the source batch and completed views before _end_turn returns the prefill arena."""
         self.worker.wait_for_execution()
         ready, deferred = self._inflight, []
         for data in outputs:
@@ -239,10 +243,10 @@ class Scheduler(SchedulerIOMixin):
         batch, self._closed_wave = self._closed_wave, None
         if batch is not None and self.status_reporter is not None:
             # After the outputs: the wave's prefilled requests now count as running.
-            status, last = self.flow.status, executor.last_wave
+            status, last = self.flow.status, self.flow.wave.last_wave
             self._report(batch, *self.flow.cache.page_usage(), status.mamba_slots(),
                          status.swa_tokens(), wave=(last["rows"], last["seconds"]))
-        self._end_turn(deferred)
+        return deferred
 
     def _wave_step(self) -> list[ForwardData]:
         executor = self.flow.wave

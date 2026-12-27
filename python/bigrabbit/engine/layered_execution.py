@@ -60,6 +60,7 @@ class _TiledPrefillState:
     source_input: ForwardInput
     tiles: tuple[_LayeredPrefillTile, ...]
     tile_states: list[object | None]
+    rider_storage: torch.Tensor | None = None
     tile_index: int = 0
     stage_start: int = 0
     restored: bool = False
@@ -170,6 +171,15 @@ class LayeredExecutionAdapter:
             group_complete and end_stage == self.num_stages,
         )
 
+    def prefill_state_storage(self, rows: int, raw: torch.Tensor | None = None) -> torch.Tensor:
+        engine = self._engine
+        if raw is not None:
+            return raw.view(engine.dtype).view(rows, -1)
+        # Reserve all retained rows before the first temporary segment. A tail
+        # tile must not keep part of a larger tile's workspace alive.
+        return torch.empty((rows, engine.model.layer_group_state_width),
+                           device=engine.device, dtype=engine.dtype)
+
     def initialize_prefill_state(
         self,
         prefill_input: ForwardInput,
@@ -180,11 +190,20 @@ class LayeredExecutionAdapter:
         tiles = self.tile_prefill_input(prefill_input, token_budget, storage)
         if not tiles:
             return None
+        rows = prefill_input.batch.input_ids.numel()
         return _TiledPrefillState(
             source_input=prefill_input,
             tiles=tiles,
             tile_states=[None] * len(tiles),
+            rider_storage=storage[rows:] if storage is not None and len(storage) > rows else None,
         )
+
+    def store_rider_state(self, prefill_state: object, state: object, batch: Batch) -> None:
+        # A decode slice can otherwise pin the entire merged tile. Verification
+        # may use fewer rows than the wave reserved.
+        if isinstance(prefill_state, _TiledPrefillState) and prefill_state.rider_storage is not None:
+            storage = prefill_state.rider_storage[:batch.input_ids.numel()]
+            self._engine.model.store_layer_group_state(state, storage)
 
     @staticmethod
     def _prefill_rows(batch: Batch) -> int:
@@ -523,6 +542,11 @@ class LayeredExecutionAdapter:
         if resident_stage_end < self.num_stages:
             state = self._engine.advance_layer_group_decode(batch, state, self.num_stages)
         return self._engine.finish_layer_group_logits(batch, state)
+
+    @property
+    def can_store_state(self) -> bool:
+        return (hasattr(self._engine.model, "store_layer_group_state")
+                and not self.later_state_bytes_per_token)
 
     @property
     def retained_bytes_per_token(self) -> int:

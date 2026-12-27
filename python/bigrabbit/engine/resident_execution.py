@@ -137,8 +137,7 @@ class ResidentWaveExecutor:
                 and riders is None and history is not None
                 and self.batches.cache.experts is not None
                 and self.batches.cache.residency is not None
-                and hasattr(engine.model, "store_layer_group_state")
-                and not self._execution.later_state_bytes_per_token):
+                and self._execution.can_store_state):
             loan = WaveLoan(shape.wave_tokens, shape.tile_tokens,
                             self._execution.retained_bytes_per_token, history.bytes_per_token)
         return Geometry(shape.wave_tokens, shape.tile_tokens, group, loan, decode_rows, sampling_bytes)
@@ -161,14 +160,18 @@ class ResidentWaveExecutor:
 
     def open_wave(self, batch: Batch, geometry: Geometry, riders: Batch | None) -> None:
         tile = geometry.tile_tokens
+        rows = sum(req.extend_len for req in batch.prefill_reqs)
         session = None
         try:
             storage = None
             loan = geometry.loan
-            if loan and batch.size == 1 and (rows := loan.spill(batch.reqs[0].extend_len)):
+            if self._engine.prefill_arena is not None:
+                if rows > tile and self._execution.can_store_state:
+                    storage = self._execution.prefill_state_storage(rows + geometry.decode_rows)
+            elif loan and batch.size == 1 and (spill := loan.spill(rows)):
                 raw = self._resources.enter_context(
-                    self.batches.cache.prefill_storage("wave_state", rows * loan.state_bytes))
-                storage = raw.view(self._engine.dtype).view(rows, -1)
+                    self.batches.cache.prefill_storage("wave_state", spill * loan.state_bytes))
+                storage = self._execution.prefill_state_storage(spill, raw)
             prepared = self.batches.wave_input(batch, tiled=self._execution.uses_prefill_tiles(batch, tile))
             batch.input_ids = self.batches.table.token_pool[prepared.input_tuple]
             state = self._execution.initialize_prefill_state(prepared, tile, storage)
@@ -195,7 +198,7 @@ class ResidentWaveExecutor:
         except Exception:
             self._abandon(session)
             raise
-        self.last_wave = dict(rows=sum(req.extend_len for req in batch.prefill_reqs), tile=tile,
+        self.last_wave = dict(rows=rows, tile=tile,
                               group_layers=geometry.group_layers, prefetch=False,
                               riders=riders.size if riders is not None else 0)
         self._opened = time.perf_counter()
@@ -230,6 +233,9 @@ class ResidentWaveExecutor:
                         inputs, output = outputs[0]
                         outputs[0] = (inputs, self._speculative.windows.end(
                             wave.decode_window, output, [0] * inputs.batch.size))
+                else:
+                    batch = round_.verify if round_ is not None else riding.batch
+                    self._execution.store_rider_state(wave.state, wave.generation_state, batch)
             self._retired = (wave, run.group_input, run.tile_input)
             if run.wave_complete:
                 outputs.extend(self._close_wave(wave))

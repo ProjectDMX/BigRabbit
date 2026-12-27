@@ -2000,13 +2000,17 @@ class CacheManager:
 
         # Protect the original wave's rows before spending spare blocks on
         # lookahead. The final allocation uses the exact union of host pages.
-        activations = self._prefill_blocks(prefill_bytes)
+        def activation_blocks(n):
+            if self.prefill_arena is None:
+                return div_ceil(loan.spill(n) * loan.state_bytes, g)
+            return self._prefill_blocks(prefill_bytes(n))
 
         def staging_blocks():
             layer = np.count_nonzero(~self.residency.on_gpu[history_ids]) * ps * loan.history_bytes
             if not layer:
                 return 0
             minimum = align_down(start + loan.local_rows, alignment) - start
+            activations = activation_blocks(minimum)
             for count in (2, 1):
                 need = div_ceil(count * layer, g)
                 if self._room(pages(minimum), None, states, table, None, 0, 0, workspace=activations + need):
@@ -2014,7 +2018,7 @@ class CacheManager:
             return 0
 
         def workspace(n):
-            return activations + history + div_ceil(loan.spill(n) * loan.state_bytes, g)
+            return activation_blocks(n) + history
 
         def fits(n):
             return self._room(pages(n), None, states, table, None, 0, 0, workspace=workspace(n))

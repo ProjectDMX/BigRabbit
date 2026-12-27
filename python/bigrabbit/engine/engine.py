@@ -1876,11 +1876,10 @@ class Engine:
             # Unlike a prompt probe, eager verification projects every candidate row.
             retained = self.sampling_bytes(rows) if verify else 0
         else:
-            # WaveLoan stores overflow tiles separately.
-            local = min(rows, wave.wave_tokens)
-            retained = (local + wave.decode_rows) * self._prefill_retained_bytes(self.config)
+            # Include the whole admitted wave, even when a loan extends it past wave_tokens.
+            retained = (rows + wave.decode_rows) * self._prefill_retained_bytes(self.config)
             retained += wave.sampling_bytes
-            rows = min(local, wave.tile_tokens) + wave.decode_rows
+            rows = min(rows, wave.tile_tokens) + wave.decode_rows
             if wave.decode_rows:
                 # A merged group can need a new whole segment while the previous
                 # tile's buffers are still live, even for just one extra decode row.
