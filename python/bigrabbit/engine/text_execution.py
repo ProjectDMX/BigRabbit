@@ -281,6 +281,7 @@ class TextExecution:
             else self.engine.forward_batch(batch, sample_args)
         )
         if forward_output is None:
+            self.cache.hold_unrun(batch.reqs)
             return None
         self._record_prefill(batch)
         if forward_output.speculative_ends is None and output_mapping is not None:

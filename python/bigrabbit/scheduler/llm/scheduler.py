@@ -182,10 +182,10 @@ class Scheduler(SchedulerIOMixin):
         """Launch the next batch before processing the previous one's replies."""
         self._begin_turn(bool(self._inflight))
         self.worker.wait_for_execution()
-        self._relieve()
         if self.selector is not None and self.prefill_manager.runnable:
             self._process_last_outputs(self._inflight)
             self._inflight = []
+        self._relieve()
         data = self._launch(self._schedule_next_batch(), overlap=True)
         self.worker.wait_for_execution()
         self._process_last_outputs(self._inflight)
@@ -220,11 +220,11 @@ class Scheduler(SchedulerIOMixin):
         self.flow.cache.poll()
         self.worker.wait_for_execution()
         if not executor.active:
-            # Riders keep their page-table entries for the whole wave.
-            self._relieve()
             if self.prefill_manager.runnable:
                 self._process_last_outputs(self._inflight)
                 self._inflight = []
+            # Riders keep their page-table entries for the whole wave.
+            self._relieve()
 
         outputs = self._wave_step()
         self.worker.wait_for_execution()

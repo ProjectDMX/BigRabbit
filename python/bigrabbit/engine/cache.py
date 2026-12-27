@@ -847,6 +847,16 @@ class CacheManager:
             self._write_rows(tokens, [(req.table_idx, info[0][1], info[0][2])])
             self._record_reservations(info, tokens)
 
+    def hold_unrun(self, reqs: List[Req]) -> None:
+        """Preparing a batch took its requests' pending rows, but the batch did not run: keep
+        them reserved for the next turn. A request with a draft round in flight still owns its
+        own through ``speculative_ends``."""
+        for req in reqs:
+            if req.table_idx not in self.speculative_ends:
+                first, end = (div_ceil(n, self.page_size) * self.page_size
+                              for n in (req.cached_len, req.device_len))
+                self.hold_rows(req, self.rows[req.table_idx, first:end].clone())
+
     def _record_reservations(self, info, allocated: torch.Tensor) -> None:
         offset = 0
         for req, first_page, last_page in info:

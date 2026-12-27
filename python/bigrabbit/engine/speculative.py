@@ -247,13 +247,6 @@ class SpeculativeDecoder:
             lengths = self.admit(batch, window)
             if lengths is not None and (batch.has_pending_ar or (
                     self.control is not None and self.control.waiting is not None)):
-                if batch.has_pending_ar:
-                    # Preparation consumed these seed pages, but this round has not used them.
-                    page = self.cache.page_size
-                    for req in batch.reqs:
-                        first = div_ceil(req.cached_len, page) * page
-                        end = div_ceil(req.device_len, page) * page
-                        self.cache.hold_rows(req, self.cache.rows[req.table_idx, first:end].clone())
                 return None
             round_ = self.start(batch, lengths, window=window) if lengths is not None else None
         if round_ is None:
