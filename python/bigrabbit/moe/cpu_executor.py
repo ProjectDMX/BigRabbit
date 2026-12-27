@@ -461,6 +461,7 @@ class CpuMoeExecutor:
 
         self._io: dict[int, dict[str, torch.Tensor]] = {}
         self._tasks: dict[tuple[int, int], int] = {}
+        self._pending: tuple[int, int | None] | None = None
 
         # Flag-based handshake: mapped-pinned ready/done/err int64 arrays (one slot per
         # (MoE layer, decode batch size) pair, allocated as tasks are created) + a
@@ -741,6 +742,7 @@ class CpuMoeExecutor:
         else:
             stream = torch.cuda.current_stream().cuda_stream
             self._ext.submit_with_cuda_stream(stream, task)
+        self._pending = task, slot
         return (bs, task, out, slot, None)
 
     def _ship_activations(self, io: dict, hidden_states: torch.Tensor) -> None:
@@ -772,6 +774,8 @@ class CpuMoeExecutor:
         cpu_any = torch.empty((), dtype=torch.bool, device=hidden_states.device)
         targets = (io["ids"], io["w"], self._done[slot], self._ready[slot], cpu_any,
                    x, io["x"] if x is not None else None)
+        # If the routing kernel never launches, done[slot] is still set.
+        self._pending = task, slot
         return (bs, task, None, slot, cpu_any), targets
 
     def submit_rows(
@@ -790,15 +794,7 @@ class CpuMoeExecutor:
             layer_id, F.pad(hidden_states, (0, 0, 0, pad)), F.pad(topk_weights, (0, 0, 0, pad)),
             F.pad(topk_ids, (0, 0, 0, pad), value=-1))
 
-    def decode_sync(self, pending: tuple, *, add_to: torch.Tensor | None = None, wait=None) -> torch.Tensor:
-        """Issue the CPU-pool sync + the H2D result copy for a prior :meth:`decode_submit`,
-        and return the GPU output tensor. With flag-sync the wait is a front-end stream
-        memop on done[slot] (set by the CPU coordinator); otherwise a cudaLaunchHostFunc."""
-        bs, task, out, slot, cpu_any = pending
-        if wait is not None:
-            from bigrabbit.moe.offload_kernels import start_wait
-
-            start_wait[(1,)](wait, num_warps=1)
+    def _wait_for_cpu(self, task: int, slot: int | None) -> None:
         if slot is not None:
             # Front-end WAIT(done[slot] >= 1): blocks this stream's later nodes without
             # occupying an SM, so GPU utilization stays truthful during the CPU window.
@@ -808,6 +804,23 @@ class CpuMoeExecutor:
         else:
             stream = torch.cuda.current_stream().cuda_stream
             self._ext.sync_with_cuda_stream(stream, task)
+        self._pending = None
+
+    def drain(self) -> None:
+        """An interrupted GPU forward may have submitted CPU work without its wait."""
+        if self._pending is not None:
+            self._wait_for_cpu(*self._pending)
+            torch.cuda.current_stream().synchronize()
+        self.raise_if_unhealthy()
+
+    def decode_sync(self, pending: tuple, *, add_to: torch.Tensor | None = None, wait=None) -> torch.Tensor:
+        """Wait for a prior :meth:`decode_submit` and return its result on the GPU."""
+        bs, task, out, slot, cpu_any = pending
+        if wait is not None:
+            from bigrabbit.moe.offload_kernels import start_wait
+
+            start_wait[(1,)](wait, num_warps=1)
+        self._wait_for_cpu(task, slot)
         io = self._io[bs]
         if cpu_any is not None and add_to is not None:
             from bigrabbit.moe.offload_kernels import merge_cpu

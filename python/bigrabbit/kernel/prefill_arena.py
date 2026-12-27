@@ -28,6 +28,7 @@ class PrefillArena:
         self.base = region.base
         self.extension = Units([(region, self.size, g, g)])
         self.peak = 0
+        self.denied = False
         self._ext = importlib.import_module("bigrabbit.kernel._pinned_tensor")
         self._lib = ctypes.CDLL(self._ext.__file__)
         self._lib.br_arena_set.argtypes = [ctypes.c_size_t] * 3 + [ctypes.py_object]
@@ -57,7 +58,9 @@ class PrefillArena:
         if count > units.held and self.size + nbytes <= units.blocks.total_bytes:
             units.acquire(np.arange(units.held, count))
             self.peak = max(self.peak, self.borrowed)
-        return self.borrowed
+        capacity = self.borrowed
+        self.denied = capacity < nbytes
+        return capacity
 
     @contextlib.contextmanager
     def route(self):
@@ -75,6 +78,7 @@ class PrefillArena:
     def release(self) -> int:
         """Drop the pool and free its segments; returns the arena bytes still live, held by
         tensors that outlived it (0: the whole claim can go back)."""
+        self.denied = False
         if self.pool is not None:
             self._retired[self._generation] = self.pool.id
             self.pool = None

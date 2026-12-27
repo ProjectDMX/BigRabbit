@@ -381,6 +381,8 @@ class GraphRunner:
             self.replay_counts[pending] -= count
             if not self.replay_counts[pending]:
                 del self.replay_counts[pending]
+            if queries is None:  # a failed round has no output packet to publish
+                continue
             phase, size, _, physical = pending
             shape = (phase, size, queries, physical)
             self.replay_counts[shape] = self.replay_counts.get(shape, 0) + count

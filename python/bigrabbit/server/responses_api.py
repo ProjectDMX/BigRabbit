@@ -59,7 +59,7 @@ from pydantic import BaseModel, ConfigDict
 
 from bigrabbit.mm.media import image_url, check_media_type
 from .generation import (
-    BACKEND_UNAVAILABLE,
+    SERVICE_UNAVAILABLE_CODES,
     unavailable_reason,
     DEFAULT_MAX_OUTPUT_TOKENS,
     FORCED_TOOL_CALLS,
@@ -709,28 +709,17 @@ async def responses_stream_generator(
                             usage=usage,
                         ),
                     ))
-    except GenerationError as exc:
-        for f in close_current():
-            yield f
+    except Exception as exc:  # noqa: BLE001 — never complete an interrupted output item
         # Responses has a closed error-code set. Keep context errors distinct for Codex.
-        code = "server_error" if exc.code == BACKEND_UNAVAILABLE else exc.code or "server_error"
+        code = exc.code if isinstance(exc, GenerationError) else None
+        if not code or code in SERVICE_UNAVAILABLE_CODES:
+            code = "server_error"
         yield _sse(ResponseFailedEvent(
             type="response.failed", sequence_number=seq.next(),
             response=_response_obj(
                 response_id, created, req.model, output_items, status="failed",
                 usage=usage,
                 error=ResponseError.model_construct(code=code, message=str(exc)),
-            ),
-        ))
-    except Exception as exc:  # noqa: BLE001 — never leave the client without a terminal event
-        for f in close_current():
-            yield f
-        yield _sse(ResponseFailedEvent(
-            type="response.failed", sequence_number=seq.next(),
-            response=_response_obj(
-                response_id, created, req.model, output_items, status="failed",
-                usage=usage,
-                error=ResponseError(code="server_error", message=str(exc)),
             ),
         ))
 
@@ -761,7 +750,7 @@ def _unapplied_control(req: ResponsesRequest) -> str | None:
 
 
 def _error_response(status_code: int, message: str, code: str | None = None) -> JSONResponse:
-    if code == BACKEND_UNAVAILABLE:
+    if code in SERVICE_UNAVAILABLE_CODES:
         status_code = 503
     kind = "server_error" if status_code == 503 else "invalid_request_error"
     return JSONResponse(

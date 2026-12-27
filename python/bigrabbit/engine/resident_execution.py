@@ -351,6 +351,11 @@ class ResidentWaveExecutor:
     def prefill_batch(self) -> Batch:
         return self._require_wave().prefill_input.batch
 
+    @property
+    def rider_batch(self) -> Batch | None:
+        inputs = self._require_wave().generation_input
+        return inputs.batch if inputs is not None else None
+
     def _require_wave(self) -> _Wave:
         if self._wave is None:
             raise RuntimeError("no wave is active")
@@ -396,8 +401,9 @@ def finish_wave(
 
     outputs: list[ForwardData] = []
     for request_indices, output in finished:
-        output_input = request_output_view(prefill_input, request_indices)
-        batches.table.token_pool[output_input.write_tuple] = output.next_tokens_gpu
+        rows, positions = prefill_input.write_tuple
+        batches.table.token_pool[rows[request_indices], positions[request_indices]] = output.next_tokens_gpu
+        output_input = request_output_view([reqs[i] for i in request_indices])
         outputs.append((output_input, output))
 
     return outputs
@@ -411,22 +417,6 @@ def keep_prefill_log(view: Batch, batch: Batch) -> None:
     view.prompt_admissions = list(batch.prompt_admissions)
 
 
-def request_output_view(
-    forward_input: ForwardInput, request_indices: list[int]
-) -> ForwardInput:
-    """Build the request-aligned output view after logits were selected by row."""
-    batch = Batch(
-        reqs=[forward_input.batch.reqs[index] for index in request_indices],
-        decode_size=0,
-    )
-    selected_args = forward_input.sample_args.select(request_indices)
-    write_tuple = (
-        forward_input.write_tuple[0][request_indices],
-        forward_input.write_tuple[1][request_indices],
-    )
-    return ForwardInput(
-        batch=batch,
-        sample_args=selected_args,
-        input_tuple=forward_input.input_tuple,
-        write_tuple=write_tuple,
-    )
+def request_output_view(reqs: list[Req], *, decode_size: int = 0) -> ForwardInput:
+    """Delivery needs only the request rows. Sampling and token writes are complete."""
+    return ForwardInput(Batch(reqs, decode_size=decode_size), None, None, None)

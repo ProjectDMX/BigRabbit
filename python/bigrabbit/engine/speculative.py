@@ -61,11 +61,12 @@ class SpeculativeCursor:
 class _Commit:
     """The target's states and the drafter's history, committed at the same retained length."""
 
-    def __init__(self, owner, target, history, release=None) -> None:
+    def __init__(self, owner, target, window: Window) -> None:
         self.owner = owner
         self.target = target
-        self.parts = [part for part in (target, history) if part is not None]
-        self.release = release
+        self.window = window
+        self.parts = [] if target is None else [target]
+        self.release = None
 
     def commit_device(self, retained, mask=None) -> None:
         for part in self.parts:
@@ -97,6 +98,7 @@ class SpeculativeDecoder:
         self.prepare = prepare
         self.ar_input = None
         self.draft_views: list = []  # shared runtime: views whose draft pages are reserved
+        self.uncommitted: _Commit | None = None  # until the whole forward hands off its outputs
         self.phase = engine.config.speculative_phase
         # FlashInfer uses its updated default-generator offset for the current draw.
         # A separate seed keeps subsequent Torch draws from reusing that random stream.
@@ -347,9 +349,10 @@ class SpeculativeDecoder:
                 graphs = self.engine.graph_runner.speculative
                 if graphs is None or not graphs.covers_verify(batch.size, rows):
                     need = self.engine.prefill_bytes(rows, verify=True)
+            self.draft_views = views
             if self.cache.reserve_round(views, states, prefill_bytes=need):
-                self.draft_views = views
                 return lengths
+            self.draft_views = []
             if not any(lengths):
                 break
             limit = max(lengths) // 2
@@ -362,6 +365,18 @@ class SpeculativeDecoder:
             self.cache.cancel_decode_reservation(view)
         self.draft_views = []
         self.cache.drop_speculative_slots()
+
+    def launched(self) -> None:
+        """The registered output now owns this round, even if the next round fails."""
+        self.uncommitted = None
+
+    def discard(self) -> None:
+        self._drop_round()
+        if self.uncommitted is not None:
+            window = self.uncommitted.window
+            self.engine.graph_runner.finish_replays(window.replay_shapes, None)
+            self.uncommitted.commit([0] * window.size, [])
+            self.uncommitted = None
 
     def start(self, batch: Batch, lengths: list[int], *, window: Window) -> SpeculativeRound:
         """Draft the admitted lengths and prepare the verification batch."""
@@ -376,15 +391,17 @@ class SpeculativeDecoder:
         active = (torch.ones(batch.size, dtype=torch.int32, device=self.engine.device)
                   if batch.query_lengths_device is None else (batch.query_lengths_device > 0).int())
         # The views a shared runtime reserved the draft pages for at admission.
-        views, self.draft_views = self.draft_views or [copy(req) for req in batch.reqs], []
+        views = self.draft_views or [copy(req) for req in batch.reqs]
         state = self.cache.begin_speculation(
             batch.reqs, views, lengths, draft=self.drafter.uses_target_state,
             firsts=batch.query_starts_device, previous=batch.speculative_anchor_device)
+        self.uncommitted = _Commit(self, state, window)
         # The ordinary decode query is already allocated. Reserve only the extra
         # span; the same physical slots serve drafting and target verification.
         for req, old, end in zip(views, reserved, ends, strict=True):
             req.cached_len, req.device_len = old, end
-        self.cache.allocate_paged(views)
+        self.cache.allocate_paged(views, speculative=True)
+        self.draft_views = []
 
         if self.control is not None:
             self.control.mark(window)
@@ -453,9 +470,12 @@ class SpeculativeDecoder:
         graphs = engine.speculative_commit
         captured = (graphs.replay(round_, logits, self.table.token_pool, self.eos_ids)
                     if graphs is not None and round_.sample_args.temperatures is None else None)
+        state = self.uncommitted
         if captured is not None:
             packet, next_starts, terminal, history, buffers = captured
-            state = _Commit(self, round_.state, history, lambda: graphs.release(buffers))
+            state.release = lambda: graphs.release(buffers)
+            if history is not None:
+                state.parts.append(history)
             return self._result(round_, packet, next_starts, terminal, state, phase)
         engine.graph_runner.eager_counts["commit"] += 1
         table_rows, limits, ignore_eos = make_device_tensor(
@@ -493,7 +513,8 @@ class SpeculativeDecoder:
         retained, next_starts, terminal = retain_tokens(output, accepted, counts, firsts, limits, ignore_eos, eos)
         store_tokens_kernel[(size,)](self.table.token_pool, table_rows, firsts, output, retained,
                                     self.table.token_pool.shape[1], width, triton.next_power_of_2(width))
-        state = _Commit(self, round_.state, round_.history)
+        if round_.history is not None:
+            state.parts.append(round_.history)
         state.commit_device(retained)
         packet = torch.cat((output, accepted[:, None], counts[:, None]), dim=1)
         return self._result(round_, packet, next_starts, terminal, state, phase)

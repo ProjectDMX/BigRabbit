@@ -65,17 +65,18 @@ class BatchBuilder:
         batch.speculative_anchor_device = torch.stack(anchors)
 
     def register(self, batch: Batch, output: ForwardOutput) -> None:
+        """Until the entire forward succeeds, device_len still ends the allocated rows."""
         cursor = output.speculative_cursor
         if cursor is None:
+            for req in batch.reqs:
+                req.complete_one()
             return
+        self.speculative.launched()
         for i, req in enumerate(batch.reqs):
             previous = self.pending.get(req)
             if previous is not None and previous[0] is output:
                 continue
             self.pending[req] = (output, i)
-            self.cache.speculative_ends[req.table_idx] = max(
-                self.cache.speculative_ends.get(req.table_idx, 0),
-                output.speculative_ends[i])
             req.device_len = min(req.max_device_len, req.device_len + cursor.caps[i])
             req.cached_len = req.device_len - 1
         self.speculative.windows.drain_lag_rounds = 1
@@ -122,6 +123,7 @@ class BatchBuilder:
         # Polymorphic page allocation: DSV4 allocates window pages + cmp/idx blocks into its
         # slot maps; the generic manager allocates KV pages into the page table.
         self.cache.allocate_paged(batch.reqs)
+        batch.pages_allocated = True
         if batch.has_prefill and not batch.is_speculative_verify:
             self.cache.prepare_prefill_snapshots(batch.prefill_reqs)
         self.cache.begin_linear_records(batch)

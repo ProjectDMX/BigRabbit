@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from collections import deque
 from contextlib import contextmanager
 from functools import partial
@@ -9,11 +10,11 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from bigrabbit.core import Batch
+from bigrabbit.core import Batch, Req
 from bigrabbit.engine import Engine, ForwardOutput
 from bigrabbit.engine.batches import BatchBuilder
 from bigrabbit.engine.cache import CacheManager
-from bigrabbit.engine.forward import ForwardData, ForwardInput
+from bigrabbit.engine.forward import ForwardData, ForwardInput, ForwardOOM
 from bigrabbit.engine.geometry import Geometry
 from bigrabbit.engine.requests import RequestResources
 from bigrabbit.engine.resident_execution import (
@@ -167,17 +168,54 @@ class TextExecution:
         self.tp_group.barrier().wait()
         self.engine.shutdown()
 
+    def _run(self, batch: Batch, run, *args, riders: Batch | None = None):
+        try:
+            return run(*args)
+        except (torch.OutOfMemoryError, MemoryError) as exc:
+            if self.wave_active or not self.engine.can_recover_oom(exc):
+                raise
+            self.worker.drain()  # surfaces asynchronous execution failures
+            raise ForwardOOM(batch, riders) from None
+
+    @contextmanager
+    def discard(self, rows: dict[Req, int], inflight: list[ForwardData]):
+        """Drain earlier outputs without committing a failed row, then retire its storage."""
+        self.release_inputs()
+        self.batches.clear_views()
+        if self.batches.speculative is not None:
+            self.batches.speculative.discard()
+        self.engine.abort_forward()
+        # A continuation and its previous chunk share a table row, but are different
+        # Req objects. Earlier speculative commits can still read every slot in the batch.
+        uids = {r.uid for r in rows}
+        hidden = [(r, r.table_idx) for inputs, _ in inflight for r in inputs.batch.reqs if r.uid in uids]
+        for req, _ in hidden:
+            req.table_idx = -1
+        yield
+        for req, index in hidden:
+            req.table_idx = index
+        self.cache.drain()
+        for req, end in rows.items():
+            req.cached_len = max(end, self.cache.speculative_ends.pop(req.table_idx, 0))
+            self.requests.release_paused(req)
+        gc.collect()
+        self.engine.return_prefill()
+
+    def prepare_batch(self, batch: Batch) -> ForwardInput:
+        prepare = self.batches.wave_input if self.wave is not None else self.batches.prepare
+        return self._run(batch, prepare, batch)
+
     def launch(self, inputs: ForwardInput, *, overlap: bool = True) -> ForwardData | None:
         """Without overlap the caller already runs on the execution stream."""
         if overlap:
             with self.worker.execution_stream():
-                output = self._forward(inputs)
+                output = self._run(inputs.batch, self._forward, inputs)
         else:
-            output = self._forward(inputs)
+            output = self._run(inputs.batch, self._forward, inputs)
         return (inputs, output) if output is not None else None
 
     def decode(self, batch: Batch) -> list[ForwardData]:
-        data = self.launch(self.batches.decode(batch))
+        data = self.launch(self._run(batch, self.batches.decode, batch))
         if data is None:
             return []
         decoder = self.batches.speculative
@@ -199,11 +237,8 @@ class TextExecution:
         if not batch.is_mixed:
             return [(forward_input, output)]
 
-        decode_indices = list(range(batch.decode_size))
-        prefill_indices = list(range(batch.decode_size, batch.size))
-        decode_input = request_output_view(forward_input, decode_indices)
-        decode_input.batch.decode_size = len(decode_indices)
-        prefill_input = request_output_view(forward_input, prefill_indices)
+        decode_input = request_output_view(batch.decode_reqs, decode_size=batch.decode_size)
+        prefill_input = request_output_view(batch.prefill_reqs)
         keep_prefill_log(prefill_input.batch, batch)
         decode_output = output._replace(
             next_tokens_gpu=output.next_tokens_gpu[: batch.decode_size],
@@ -219,14 +254,17 @@ class TextExecution:
         ]
 
     def open_wave(self, batch: Batch, geometry: Geometry, riders: Batch | None) -> None:
-        with self.engine.prefill_scope(None):
-            self.wave.open_wave(batch, geometry, riders)
+        def open_resident():
+            with self.engine.prefill_scope(None):
+                self.wave.open_wave(batch, geometry, riders)
+
+        self._run(batch, open_resident, riders=riders)
 
     def advance_wave(self) -> list[ForwardData]:
         batch = self.wave.prefill_batch
         with self.worker.execution_stream():
             with self.engine.prefill_scope(None):
-                outputs = self.wave.advance_wave()
+                outputs = self._run(batch, self.wave.advance_wave, riders=self.wave.rider_batch)
             if not self.wave.active:
                 self._record_prefill(batch)
                 done = (self.wave.last_wave["rows"], self.wave.last_wave["seconds"])

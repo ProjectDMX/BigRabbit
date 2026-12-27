@@ -134,10 +134,9 @@ class SpeculativeCommitGraphs:
         if buffers is None or logits.shape[0] > self.max_rows:
             return None
         if self.bound_pool is not token_pool:
-            self.bound_pool = token_pool
             self.token_pointer.fill_(token_pool.data_ptr())
             self.eos.zero_().index_fill_(0, eos_ids.long(), True)
-        buffers.busy = True
+            self.bound_pool = token_pool
         reqs, verify = round_.batch.reqs, round_.verify
         values = ([req.table_idx for req in reqs] + [req.max_device_len for req in reqs]
                   + [req.sampling_params.ignore_eos for req in reqs]
@@ -165,6 +164,7 @@ class SpeculativeCommitGraphs:
             history.tokens[:real].copy_(verify.input_ids)
         graph.replay()
         self.runner.record_replay(verify, "commit", min(size * width, self.max_rows))
+        buffers.busy = True
         return packet, buffers.next_starts[:size], buffers.terminal[:size], copy(history), buffers
 
     @staticmethod

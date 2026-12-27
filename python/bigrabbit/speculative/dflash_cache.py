@@ -109,7 +109,7 @@ class DFlashContext:
         self.engine, self.model, self.layout = engine, model, layout
         self.window = layout.window
         self.feature_indices = {layer: i for i, layer in enumerate(model.target_layer_ids)}
-        self.features = [None] * len(self.feature_indices)
+        self.clear_features()
         maximum = engine.config.max_running_req
         self.batch_sizes = list(range(1, maximum + 1))
         self.plans, self.index_buffers = {}, {}
@@ -265,6 +265,9 @@ class DFlashContext:
         locations = self.slots(batch.out_loc)
         self.model.project_context(
             features, batch.positions, lambda layer, k, v: self.store(layer, k, v, locations))
+        self.clear_features()
+
+    def clear_features(self):
         self.features = [None] * len(self.feature_indices)
 
     def slots(self, full):

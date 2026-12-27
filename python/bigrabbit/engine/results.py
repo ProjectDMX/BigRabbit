@@ -189,6 +189,8 @@ class Results:
 
         with self.cache.lazy_free_region():
             for i, req in enumerate(batch.reqs):
+                if req.table_idx == -1:
+                    continue
                 if isinstance(req, ChunkedReq):
                     if req.aborted:
                         self.release(req)
@@ -199,8 +201,6 @@ class Results:
                 following = pending.get(req)
                 if following is not None and following[0] is output:
                     following = None
-                if req.table_idx == -1:
-                    continue
                 if req in self.retiring:
                     self.retiring.remove(req)
                     if result.speculative:
