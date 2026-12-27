@@ -175,6 +175,7 @@ class Batch:
     forced: list[int] | None = None
     graph_replayed: bool = False  # whether the target forward replayed a captured CUDA graph
     rider: bool = False  # decode rows that rode a prefill wave
+    pages_allocated: bool = field(default=False, init=False)
     # On a completed wave's first output: the wave's (computed rows, seconds), so its phase
     # counts commit together with its riders' tokens.
     wave_done: tuple[int, float] | None = None

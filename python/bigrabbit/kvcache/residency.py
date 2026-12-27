@@ -226,13 +226,13 @@ class HostKV:
         # A launched gather and its attention must observe the same residency.
         current = torch.cuda.current_stream(self.runtime.device)
         current.wait_stream(self.runtime.stream)
+        idx = upload(torch.tensor(pages, dtype=torch.int64), self.runtime.device)
+        self.gpu_flags.index_fill_(0, idx, 0)
         self.payload.release(pages)
         self.gpu.difference_update(pages)
         self.promoted.difference_update(pages)
         self.on_gpu[pages] = False
         self.host_pages += len(pages)
-        idx = upload(torch.tensor(pages, dtype=torch.int64), self.runtime.device)
-        self.gpu_flags.index_fill_(0, idx, 0)
         self.runtime.stream.wait_stream(current)
 
     def discard_unqueued(self) -> None:

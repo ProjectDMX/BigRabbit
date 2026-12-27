@@ -27,7 +27,7 @@ from .request_ring import correlate
 from .tool_decisions import ResponseTools
 from .stats import enforced_context
 from .generation import (
-    BACKEND_UNAVAILABLE,
+    SERVICE_UNAVAILABLE_CODES,
     unavailable_reason,
     DEFAULT_MAX_OUTPUT_TOKENS,
     FORCED_TOOL_CALLS,
@@ -532,7 +532,7 @@ async def stream_completion_chunks(uid: int, req: CompletionRequest, state: Any)
 
 
 def _error_body(message: str, code: str | None, kind: str = "invalid_request_error") -> dict:
-    if code == BACKEND_UNAVAILABLE:
+    if code in SERVICE_UNAVAILABLE_CODES:
         kind = "server_error"
     return {"error": {"message": message, "type": kind, "code": code}}
 
@@ -546,7 +546,7 @@ def create_error_response(
 ) -> JSONResponse:
     body = _error_body(message, code, err_type)
     body["error"]["param"] = param
-    return JSONResponse(status_code=503 if code == BACKEND_UNAVAILABLE else status_code, content=body)
+    return JSONResponse(status_code=503 if code in SERVICE_UNAVAILABLE_CODES else status_code, content=body)
 
 
 def _resolve_sampling(

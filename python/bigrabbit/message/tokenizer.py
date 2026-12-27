@@ -7,6 +7,8 @@ from bigrabbit.core import SamplingParams
 
 from .utils import deserialize_type, serialize_type
 
+INFERENCE_MEMORY_EXHAUSTED = "inference_memory_exhausted"
+
 
 @dataclass
 class BaseTokenizerMsg:

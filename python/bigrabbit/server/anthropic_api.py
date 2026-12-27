@@ -35,7 +35,7 @@ from .anthropic_models import (
     AnthropicUsage,
 )
 from .generation import (
-    BACKEND_UNAVAILABLE,
+    SERVICE_UNAVAILABLE_CODES,
     unavailable_reason,
     FORCED_TOOL_CALLS,
     KEEPALIVE,
@@ -404,11 +404,10 @@ async def anthropic_event_stream(
     """Format the protocol-neutral GenEvent stream into Anthropic SSE events.
 
     No re-parsing of an OpenAI stream: this consumes ReasoningDelta / ContentDelta /
-    ToolCallsDelta / GenDone directly. The terminal message_delta + message_stop are
-    driven by GenDone (always present), so there is no usage-chunk dependency.
+    ToolCallsDelta / GenDone directly. Only GenDone triggers message_delta + message_stop.
     """
     block_index = 0
-    block_open: str | None = None  # "text" | "thinking" (tool_use blocks open+close atomically)
+    block_open: str | None = None  # "text" | "thinking" | "tool"
 
     def _open_text() -> str:
         nonlocal block_open
@@ -561,20 +560,10 @@ async def anthropic_event_stream(
                 yield _event(AnthropicStreamEvent(type="message_stop"))
                 # Anthropic streams terminate on message_stop — no OpenAI-style
                 # `data: [DONE]` sentinel (it would be an unknown event to strict clients).
-    except GenerationError as exc:
-        if block_open:
-            for f in _stop_block():
-                yield f
-        _, kind = _generation_error(exc)
+    except Exception as exc:  # noqa: BLE001 — never complete an interrupted content block
+        kind = _generation_error(exc)[1] if isinstance(exc, GenerationError) else "internal_error"
         yield _event(AnthropicStreamEvent(
             type="error", error=AnthropicError(type=kind, message=str(exc)),
-        ))
-    except Exception as exc:  # noqa: BLE001 — surface as an Anthropic error event
-        if block_open:
-            for f in _stop_block():
-                yield f
-        yield _event(AnthropicStreamEvent(
-            type="error", error=AnthropicError(type="internal_error", message=str(exc)),
         ))
 
 
@@ -624,7 +613,7 @@ def _validation_error_message(exc: RequestValidationError) -> str:
 
 
 def _generation_error(exc: GenerationError) -> tuple[int, str]:
-    if exc.code == BACKEND_UNAVAILABLE:
+    if exc.code in SERVICE_UNAVAILABLE_CODES:
         return 503, "overloaded_error"
     return 400, "invalid_request_error"
 

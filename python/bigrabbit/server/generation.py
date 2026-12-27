@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bigrabbit.core import SamplingParams
-from bigrabbit.message import TokenizeMsg
+from bigrabbit.message import INFERENCE_MEMORY_EXHAUSTED, TokenizeMsg
 from bigrabbit.tokenizer.tokenize import text_content
 from bigrabbit.mm.media import resolve_images
 from bigrabbit.protocol.function_call_parser import FunctionCallParser, ToolCallItem
@@ -42,6 +42,7 @@ from .reasoning_parser import (
 
 
 BACKEND_UNAVAILABLE = "backend_unavailable"
+SERVICE_UNAVAILABLE_CODES = (BACKEND_UNAVAILABLE, INFERENCE_MEMORY_EXHAUSTED)
 
 
 class GenerationError(Exception):

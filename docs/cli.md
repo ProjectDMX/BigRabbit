@@ -209,6 +209,11 @@ checkpoint or `--max-seq-len-override`. The configured budgets must hold a compl
 request, including the draft history and window needed to pause it. Capacity errors
 report the supported length.
 
+If a single GPU runs out of memory during text prefill or decode and the engine
+can safely release the batch, only that batch fails. Clients receive HTTP 503
+or a terminal error event if streaming has started. Discard partial output.
+The server continues with other requests and does not retry the failed batch.
+
 With `overflow`, active KV stays on the GPU. A prefix hit restores the required
 pages to the GPU. Concurrent requests can wait or pause under memory pressure.
 A request that exceeds device capacity can run alone using host history.

@@ -571,8 +571,8 @@ class DSV4PagedKVCache(BaseKVCachePool):
         pages = full[:: self.P] // self.P
         win = self._win_host[pages]
         win = win[win > 0]  # pages never bound, or released already
-        self._win_host[pages] = -1
         self.full_to_window.index_fill_(0, upload(full, self._device), -1)
+        self._win_host[pages] = -1
         self._win_free_host.extend(win.tolist())
         self._win_free_host.sort(reverse=True)  # lowest page next: windows pack into few blocks
         self.slot_units.release(win.numpy())

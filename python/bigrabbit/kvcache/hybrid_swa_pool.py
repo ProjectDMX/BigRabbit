@@ -272,8 +272,8 @@ class HybridSWAKVCache(BaseKVCachePool):
     def _unbind_host(self, full: torch.Tensor) -> None:
         slots = self._swa_host[full[::self._window_page_size]] // self._window_page_size
         slots = slots[slots > 0]  # positions never bound, or released already
-        self._swa_host[full] = 0
         self.full_to_swa_index_mapping.index_fill_(0, upload(full, self._device), 0)
+        self._swa_host[full] = 0
         self._swa_free_host.extend(slots.tolist())
         self._swa_free_host.sort(reverse=True)  # lowest slot next: windows pack into few blocks
         self.slot_units.release(slots.numpy())

@@ -1638,6 +1638,14 @@ class OffloadMoeCache:
         self._pending_src_layer = layer_id
         materialize_layer(self, layer_id)
 
+    def abort_forward(self) -> None:
+        """After device synchronization, discard mappings published before their copies."""
+        if self.cpu_executor is not None:
+            self.cpu_executor.drain()
+        self._admit_pending = False
+        self._pending_src_layer = None
+        self.reset()
+
     def reset(self) -> None:
         from bigrabbit.moe.offload_kernels import reset_cache
 
@@ -1900,7 +1908,6 @@ class OffloadMoeCache:
         for side in (self.prefill_copy_stream, self._admit_stream):
             if side is not None:
                 stream.wait_stream(side)
-        self.prefill_claims += not self.prefill_claim_bytes
         for p, (off, owned, old, new) in enumerate(zip(self.pool_offsets, self._owned,
                                                        self._claimed, claimed)):
             if new > old:
@@ -1913,6 +1920,7 @@ class OffloadMoeCache:
                 # not unpin claimed ones. Their admission copies finished (waited above).
                 self._prefill_wave_owned[off + lo:off + hi] = False
                 self.admit_in_flight[off + lo:off + hi] = False
+        self.prefill_claims += not self.prefill_claim_bytes
         self._claimed, self.prefill_claim_bytes = list(claimed), covered
         return covered
 

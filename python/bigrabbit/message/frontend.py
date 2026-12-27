@@ -45,10 +45,7 @@ class UserReply(BaseFrontendMsg):
     swa_total_tokens: int = 0
     # Bytes the engine process holds on the GPU (torch reserved pool). 0 when not reported.
     gpu_mem_bytes: int = 0
-    # Set (with finished=True) when a request failed before producing output — e.g. a chat
-    # template that the tokenizer cannot render, or a prompt that exceeds the KV budget the
-    # scheduler can serve. Carries a human-readable reason. Without this, such a request would
-    # send no `finished` reply at all and the API layer's wait_for_ack would hang forever.
+    # A terminal error can also follow partial output, e.g. when decode runs out of memory.
     error: str | None = None
     # Machine-readable class for `error` (see ErrorReplyMsg.code), surfaced as OpenAI's error
     # `code`. None when the failure has no specific class.

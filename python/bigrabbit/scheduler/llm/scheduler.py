@@ -8,12 +8,13 @@ from typing import NoReturn
 import torch
 
 from bigrabbit.core import Batch, Req
-from bigrabbit.engine.forward import ForwardData, ForwardInput
+from bigrabbit.engine.forward import ForwardData, ForwardInput, ForwardOOM
 from bigrabbit.engine.rebuild import rebuild_cache, resize
 from bigrabbit.engine.results import Completion
 from bigrabbit.engine.text_execution import TextExecution
 from bigrabbit.env import ENV
 from bigrabbit.message import (
+    INFERENCE_MEMORY_EXHAUSTED,
     AbortBackendMsg,
     BaseBackendMsg,
     BatchBackendMsg,
@@ -182,14 +183,34 @@ class Scheduler(SchedulerIOMixin):
         """Launch the next batch before processing the previous one's replies."""
         self._begin_turn(bool(self._inflight))
         self.worker.wait_for_execution()
-        self._relieve()
         if self.selector is not None and self.prefill_manager.runnable:
             self._process_last_outputs(self._inflight)
             self._inflight = []
-        data = self._launch(self._schedule_next_batch(), overlap=True)
+        self._relieve()
+        data = self._step(lambda: self._launch(self._schedule_next_batch(), overlap=True))
         self.worker.wait_for_execution()
         self._process_last_outputs(self._inflight)
         self._end_turn([data] if data is not None else [])
+
+    def _step(self, run):
+        try:
+            return run()
+        except ForwardOOM as exc:
+            failed = exc.rows
+
+        # Drop the failed call's traceback before giving its arena back.
+        with self.flow.discard(failed, self._inflight):
+            self._process_last_outputs(self._inflight)
+            self._inflight.clear()
+        for req in failed:
+            self.prefill_manager.abort_req(req.uid)
+            self.decode_manager.remove_req(req)
+            if self.pause_manager is not None:
+                self.pause_manager.finish(req.uid)
+            if not req.aborted:
+                self._fail_request(req.uid, "Insufficient GPU memory for inference.", None,
+                                   code=INFERENCE_MEMORY_EXHAUSTED)
+        return None
 
     def _launch(self, inputs: ForwardInput | None, *, overlap: bool) -> ForwardData | None:
         if inputs is None:
@@ -208,9 +229,8 @@ class Scheduler(SchedulerIOMixin):
     def normal_loop(self) -> None:
         self._begin_turn(False)
         self._relieve()
-        forward_input = self._schedule_next_batch()
-        ongoing_data = self._launch(forward_input, overlap=False)
-        self._process_last_data(ongoing_data)
+        data = self._step(lambda: self._launch(self._schedule_next_batch(), overlap=False))
+        self._process_last_data(data)
         self._end_turn([])
 
     def wave_loop(self) -> None:
@@ -220,13 +240,17 @@ class Scheduler(SchedulerIOMixin):
         self.flow.cache.poll()
         self.worker.wait_for_execution()
         if not executor.active:
-            # Riders keep their page-table entries for the whole wave.
-            self._relieve()
             if self.prefill_manager.runnable:
                 self._process_last_outputs(self._inflight)
                 self._inflight = []
+            # Riders keep their page-table entries for the whole wave.
+            self._relieve()
 
-        outputs = self._wave_step()
+        deferred = self._finish_wave_step(self._step(self._wave_step) or [])
+        self._end_turn(deferred)
+
+    def _finish_wave_step(self, outputs: list[ForwardData]) -> list[ForwardData]:
+        """Drop the source batch and completed views before _end_turn returns the prefill arena."""
         self.worker.wait_for_execution()
         ready, deferred = self._inflight, []
         for data in outputs:
@@ -239,10 +263,10 @@ class Scheduler(SchedulerIOMixin):
         batch, self._closed_wave = self._closed_wave, None
         if batch is not None and self.status_reporter is not None:
             # After the outputs: the wave's prefilled requests now count as running.
-            status, last = self.flow.status, executor.last_wave
+            status, last = self.flow.status, self.flow.wave.last_wave
             self._report(batch, *self.flow.cache.page_usage(), status.mamba_slots(),
                          status.swa_tokens(), wave=(last["rows"], last["seconds"]))
-        self._end_turn(deferred)
+        return deferred
 
     def _wave_step(self) -> list[ForwardData]:
         executor = self.flow.wave
@@ -311,7 +335,7 @@ class Scheduler(SchedulerIOMixin):
 
     def _forward_direct_resident_batch(self, batch: Batch) -> list[ForwardData]:
         """Run one eager resident-loop batch and retain resident drain timing."""
-        inputs = self.flow.batches.wave_input(batch)
+        inputs = self.flow.prepare_batch(batch)
         self._report_prompt_admissions(batch)
         return self.flow.direct(inputs)
 
@@ -558,7 +582,8 @@ class Scheduler(SchedulerIOMixin):
             self._running_uids = uids
             self.send_result([CacheStatusMsg(running_uids=sorted(uids))])
 
-    def _fail_request(self, uid: int, error: str, req: Req | None) -> None:
+    def _fail_request(self, uid: int, error: str, req: Req | None, *,
+                      code: str = "context_length_exceeded") -> None:
         """End a request with a public error. A running one's resources go when no batch reads
         them (now, or at the drain of the batch it is in, like an abort)."""
         self._primary_prefill_tokens.pop(uid, None)
@@ -569,8 +594,7 @@ class Scheduler(SchedulerIOMixin):
             self.decode_manager.remove_req(req)
             if req not in self._inflight_reqs():
                 self._free_req_resources(req)
-        self.send_result([ErrorReplyMsg(uid=uid, error=error, code="context_length_exceeded",
-                                        engine_record=record)])
+        self.send_result([ErrorReplyMsg(uid=uid, error=error, code=code, engine_record=record)])
 
     def _inflight_reqs(self) -> set:
         """Requests whose GPU data a launched batch or an open prefill wave still reads."""
@@ -727,7 +751,7 @@ class Scheduler(SchedulerIOMixin):
         if self.selector is not None and batch.is_decode_only:
             reqs, _ = self.selector.select(batch, self.config.max_forward_len)
             batch = Batch(reqs, decode_size=len(reqs))
-        forward_input = self.flow.batches.prepare(batch)
+        forward_input = self.flow.prepare_batch(batch)
         self._report_prompt_admissions(batch)
         if any(isinstance(req, ChunkedReq) for req in batch.prefill_reqs):
             # An intermediate chunk's pages are allocated now and no reply will carry them.

@@ -1876,11 +1876,10 @@ class Engine:
             # Unlike a prompt probe, eager verification projects every candidate row.
             retained = self.sampling_bytes(rows) if verify else 0
         else:
-            # WaveLoan stores overflow tiles separately.
-            local = min(rows, wave.wave_tokens)
-            retained = (local + wave.decode_rows) * self._prefill_retained_bytes(self.config)
+            # Include the whole admitted wave, even when a loan extends it past wave_tokens.
+            retained = (rows + wave.decode_rows) * self._prefill_retained_bytes(self.config)
             retained += wave.sampling_bytes
-            rows = min(local, wave.tile_tokens) + wave.decode_rows
+            rows = min(rows, wave.tile_tokens) + wave.decode_rows
             if wave.decode_rows:
                 # A merged group can need a new whole segment while the previous
                 # tile's buffers are still live, even for just one extra decode row.
@@ -1902,6 +1901,23 @@ class Engine:
             arena.claimed = self.moe_offload_cache.claim_prefill(need)
         with arena.route():
             yield
+
+    def can_recover_oom(self, exc: BaseException) -> bool:
+        if self.config.tp_info.size > 1 or exc.__context__ is not None:
+            return False  # peers may still be in a collective, or cleanup itself failed
+        if isinstance(exc, torch.OutOfMemoryError):
+            return True
+        # TVM FFI reports a rejected arena allocation as Python's MemoryError.
+        arena = self.prefill_arena
+        return type(exc) is MemoryError and arena is not None and arena.denied
+
+    def abort_forward(self) -> None:
+        """After device synchronization, drop partial features and finish submitted expert work."""
+        if self.dflash is not None:
+            self.dflash.context.clear_features()
+        if self.moe_offload_cache is not None:
+            with torch.cuda.stream(self.stream):
+                self.moe_offload_cache.abort_forward()
 
     def return_prefill(self) -> None:
         """Give the claimed slots back to the experts once nothing allocated on them lives,
@@ -1927,8 +1943,6 @@ class Engine:
         logits = self.compute_logits(batch)
         if self.mtp is not None and batch.is_decode_only:
             self.mtp.history_rows += batch.size
-        for req in batch.reqs:
-            req.complete_one()
 
         batch_logits = logits[: batch.size]
         next_tokens_gpu = self.sampler.sample(batch_logits, args).to(torch.int32)
@@ -2179,8 +2193,6 @@ class Engine:
             replay.counts["ar_tokens"] += sum(id(req) in decode for req in selected_reqs)
         if self.cpu_moe_executor is not None:
             self.cpu_moe_executor.raise_if_unhealthy()
-        for req in selected_reqs:
-            req.complete_one()
         next_tokens_gpu = self.sampler.sample(logits, selected_args).to(torch.int32)
         next_tokens_cpu = next_tokens_gpu.to("cpu", non_blocking=True)
         copy_done_event = torch.cuda.Event()
@@ -2244,8 +2256,8 @@ class Engine:
                 forward_model(self.model)
         finally:
             dummy_row.fill_(self.dummy_location)
-            if self.moe_offload_cache is not None:
-                self.moe_offload_cache.reset()
+        if self.moe_offload_cache is not None:
+            self.moe_offload_cache.reset()
 
     def _fit_prefill_tile(self, config, shrink: bool = False) -> None:
         """Shared runtime or wave: the largest prefill tile, up to
@@ -2452,13 +2464,14 @@ class Engine:
         failed = False
         try:
             self._dummy_prefill(tile, count)
-        except torch.OutOfMemoryError:
-            if self.config.tp_info.size > 1:
-                raise  # Peers may still be inside a model collective.
+        except (torch.OutOfMemoryError, MemoryError) as exc:
+            if not self.can_recover_oom(exc):
+                raise
             failed = True
         torch.cuda.synchronize(self.device)
         if failed:
             # Leave the exception scope before freeing the failed forward's tensors.
+            self.abort_forward()
             gc.collect()
             torch.cuda.empty_cache()
             return None

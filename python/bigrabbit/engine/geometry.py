@@ -22,7 +22,7 @@ RIDER_GAP_SECONDS = 100.0  # the longest a generating request waits for its next
 
 @dataclass(frozen=True)
 class WaveLoan:
-    """Only complete leading tiles spill out of the measured activation budget."""
+    """Extend a wave with spare runtime blocks. Without an arena, spill whole leading tiles."""
 
     local_rows: int
     tile: int

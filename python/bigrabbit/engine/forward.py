@@ -23,6 +23,14 @@ class ForwardInput(NamedTuple):
 ForwardData: TypeAlias = "tuple[ForwardInput, ForwardOutput]"
 
 
+class ForwardOOM(Exception):
+    """Only rows owned by the failed forward, without retaining its device tensors."""
+
+    def __init__(self, batch: Batch, riders: Batch | None):
+        self.rows = {r: r.device_len if batch.pages_allocated else r.cached_len for r in batch.reqs}
+        if riders is not None and riders.pages_allocated:
+            self.rows.update((r, r.device_len) for r in riders.reqs)
+
 
 def prefill_tiles(reqs: list[Req], limit: int):
     """Pack FIFO (request, absolute start, end) ranges; a bidirectional block must fit one tile."""

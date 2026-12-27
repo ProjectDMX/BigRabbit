@@ -7,6 +7,7 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
+from functools import wraps
 from typing import TYPE_CHECKING, Iterable, List, Tuple
 
 import numpy as np
@@ -28,6 +29,18 @@ if TYPE_CHECKING:
 # A few contiguous row writes are cheaper than allocating and uploading two index
 # vectors. Above this point, one batched advanced-index write avoids excessive launches.
 _MAX_DIRECT_PAGE_TABLE_COPY_SEGMENTS = 8
+
+
+def _fatal_backup_oom(backup):
+    """A backup can already hold prefix locks or host pages without a completion event."""
+    @wraps(backup)
+    def submit(*args, **kwargs):
+        try:
+            return backup(*args, **kwargs)
+        except torch.OutOfMemoryError as exc:
+            raise RuntimeError("allocation failed during host cache backup") from exc
+
+    return submit
 
 
 @dataclass
@@ -379,10 +392,13 @@ class CacheManager:
 
     def _release(self, ev) -> None:
         """Return what the tree gave up to its pools."""
-        self._free_swa(ev.window)
-        self._free(ev.kv)
-        if ev.states:
-            self.linear_state_pool.free(ev.states)
+        try:
+            self._free_swa(ev.window)
+            self._free(ev.kv)
+            if ev.states:
+                self.linear_state_pool.free(ev.states)
+        except torch.OutOfMemoryError as exc:
+            raise RuntimeError("allocation failed while releasing evicted prefix data") from exc
 
     def plan_captures(self, req: PendingReq, handle: CacheHandle, *,
                       start: int | None = None) -> List[StateCapture]:
@@ -662,8 +678,8 @@ class CacheManager:
                 continue
             slot = self._alloc_state()
             if slot is not None:
-                pool.export(req, anchor, slot)
                 req.state_captures.append(StateCapture(anchor, ANCHOR, slot, anchor))
+                pool.export(req, anchor, slot)
 
     def begin_linear_records(self, batch: Batch) -> None:
         """ReplaySSM: a prefill leaves a complete state, so its request restarts its records."""
@@ -777,16 +793,16 @@ class CacheManager:
         return div_ceil(max(req.cached_len, self.speculative_ends.get(req.table_idx, 0)),
                         self.page_size)
 
-    def allocate_paged(self, reqs: List[Req]) -> None:
+    def allocate_paged(self, reqs: List[Req], *, speculative: bool = False) -> None:
         needed_pages = 0
         allocation_info: List[Tuple[int, int, int]] = []
         for req in reqs:
             first_page = self._allocation_start(req)
             last_page = div_ceil(req.device_len, self.page_size)
             reservation = self._decode_page_reservations.pop(req, None)
-            if req.table_idx in self.speculative_ends:
+            if speculative or req.table_idx in self.speculative_ends:
                 self.speculative_ends[req.table_idx] = max(
-                    self.speculative_ends[req.table_idx], req.device_len)
+                    self.speculative_ends.get(req.table_idx, 0), req.device_len)
             if self._reservation_matches(
                 req, reservation, first_page=first_page, last_page=last_page
             ):
@@ -797,8 +813,11 @@ class CacheManager:
                 needed_pages += last_page - first_page
                 allocation_info.append((req.table_idx, first_page, last_page))
         if needed_pages > 0:
-            if self._allocate_paged_rows(needed_pages, allocation_info) is None:
-                raise RuntimeError("shared runtime: a batch ran rows nobody reserved")
+            try:
+                if self._allocate_paged_rows(needed_pages, allocation_info) is None:
+                    raise RuntimeError("shared runtime: a batch ran rows nobody reserved")
+            except torch.OutOfMemoryError as exc:
+                raise RuntimeError("allocation failed while binding page table rows") from exc
 
     def reserve_next_decode(self, reqs: List[Req]) -> None:
         """Reserve the next query pages while the current decode graph is running.
@@ -847,6 +866,22 @@ class CacheManager:
             self._write_rows(tokens, [(req.table_idx, info[0][1], info[0][2])])
             self._record_reservations(info, tokens)
 
+    def hold_unrun(self, reqs: List[Req]) -> None:
+        """Preparing a batch took its requests' pending rows, but the batch did not run: keep
+        them reserved for the next turn. A request with a draft round in flight still owns its
+        own through ``speculative_ends``."""
+        info, pages = [], []
+        for req in reqs:
+            if req.table_idx not in self.speculative_ends:
+                self._residents[req.uid] = req
+                first, end = (div_ceil(n, self.page_size) for n in (req.cached_len, req.device_len))
+                if end > first:
+                    info.append((req, first, end))
+                    pages.append(self.rows[req.table_idx, first * self.page_size:end * self.page_size])
+        if info:
+            # The table already points at these pages. Copy them all before transferring ownership.
+            self._record_reservations(info, torch.cat(pages))
+
     def _record_reservations(self, info, allocated: torch.Tensor) -> None:
         offset = 0
         for req, first_page, last_page in info:
@@ -875,9 +910,10 @@ class CacheManager:
         if pool is None:
             return None
         if self.page_units is not None and pool.replay is None:
-            slots, self.speculative_slots = self.speculative_slots, None
-            return pool.begin_speculation(reqs, views, lengths, draft=draft, slots=slots,
-                                          firsts=firsts, previous=previous)
+            state = pool.begin_speculation(reqs, views, lengths, draft=draft, slots=self.speculative_slots,
+                                           firsts=firsts, previous=previous)
+            self.speculative_slots = None
+            return state
         if self.state_cache:
             self.ensure_mamba_slots(pool.speculative_size(lengths))
         return pool.begin_speculation(reqs, views, lengths, draft=draft, firsts=firsts, previous=previous)
@@ -900,8 +936,8 @@ class CacheManager:
             return False
         allocated, self.speculative_slots, _ = got
         if info:
-            self._write_rows(allocated, [(r.table_idx, first, last) for r, first, last in info])
             self._record_reservations(info, allocated)
+            self._write_rows(allocated, [(r.table_idx, first, last) for r, first, last in info])
         return True
 
     def drop_speculative_slots(self) -> None:
@@ -1137,6 +1173,7 @@ class CacheManager:
         return need <= free or (need <= budget and self.tree is not None
                                 and need <= free + self.tree.host_freeable_bytes(reach))
 
+    @_fatal_backup_oom
     def _backup_nodes(self, nodes, *, needed=False, reach=2, lease=None) -> list:
         """Queue missing data shallowest first. Return only ends the host cannot hold."""
         host, full = self.host, []
@@ -1216,6 +1253,7 @@ class CacheManager:
                 else:
                     self.lend_due |= self._evict_unbacked(self.page_size, idle=True)
 
+    @_fatal_backup_oom
     def _backup_pages(self, req: Req, start: int, length: int):
         ps = self.page_size
         lo, end = align_down(start, ps), align_down(length, ps)
@@ -1518,6 +1556,7 @@ class CacheManager:
 
     def release_paused(self, req: Req, *, keep_future: bool = False) -> None:
         """Give back a paused request's GPU data, as a finish would, without publishing it."""
+        self._host_reuse.pop(req.uid, None)
         self.cancel_decode_reservation(req)
         self.unlock(req.cache_handle)
         self._free_tail(req, req.cache_handle.cached_len)
@@ -1990,13 +2029,17 @@ class CacheManager:
 
         # Protect the original wave's rows before spending spare blocks on
         # lookahead. The final allocation uses the exact union of host pages.
-        activations = self._prefill_blocks(prefill_bytes)
+        def activation_blocks(n):
+            if self.prefill_arena is None:
+                return div_ceil(loan.spill(n) * loan.state_bytes, g)
+            return self._prefill_blocks(prefill_bytes(n))
 
         def staging_blocks():
             layer = np.count_nonzero(~self.residency.on_gpu[history_ids]) * ps * loan.history_bytes
             if not layer:
                 return 0
             minimum = align_down(start + loan.local_rows, alignment) - start
+            activations = activation_blocks(minimum)
             for count in (2, 1):
                 need = div_ceil(count * layer, g)
                 if self._room(pages(minimum), None, states, table, None, 0, 0, workspace=activations + need):
@@ -2004,7 +2047,7 @@ class CacheManager:
             return 0
 
         def workspace(n):
-            return activations + history + div_ceil(loan.spill(n) * loan.state_bytes, g)
+            return activation_blocks(n) + history
 
         def fits(n):
             return self._room(pages(n), None, states, table, None, 0, 0, workspace=workspace(n))
@@ -2203,7 +2246,10 @@ class CacheManager:
             if claim is not None:  # another TP rank could not: release, record nothing
                 claim.release()
             return None
-        claim.commit()
+        try:
+            claim.commit()
+        except torch.OutOfMemoryError as exc:
+            raise RuntimeError("allocation failed while committing shared cache ownership") from exc
         return out["tokens"], out["slots"], out["row"]
 
     def _pop_pages(self, pages: int) -> None:
