@@ -87,3 +87,14 @@ can adjust titles and labels before merging.
   and contributor credits. For a batch release, include the individual changes
   and credit their authors in the reviewed notes. GitHub sees only the PRs
   merged into this repository.
+
+### Release notes
+
+For a tag such as `v1.2.3`, copy the [bilingual template](docs/releases/TEMPLATE.md)
+to `docs/releases/1.2.3.md` in the release PR. Keep both language headings,
+replace the TODO comments and remove unused subsections. Review the two
+versions together, especially defaults, upgrade commands and measurements.
+
+The [release workflow](.github/workflows/wheels.yml) sets the title to
+`BigRabbit v1.2.3` from the tag. The Markdown file supplies only the body.
+After publishing, the workflow checks both fields on GitHub.
