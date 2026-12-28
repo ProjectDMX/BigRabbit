@@ -91,9 +91,12 @@ can adjust titles and labels before merging.
 ### Release notes
 
 For a tag such as `v1.2.3`, copy the [bilingual template](docs/releases/TEMPLATE.md)
-to `docs/releases/1.2.3.md` in the release PR. Keep both language headings,
-replace the TODO comments and remove unused subsections. Review the two
-versions together, especially defaults, upgrade commands and measurements.
+to `docs/releases/1.2.3.md` in the release PR. Follow the
+[v0.0.2 layout](https://github.com/ProjectDMX/BigRabbit/releases/tag/v0.0.2).
+Start with an English summary, put the full Simplified Chinese translation in
+the collapsed `<details>` block, then continue with the English sections.
+Replace the TODO comments and remove unused sections in both languages.
+Check that defaults, upgrade commands and measurements agree.
 
 The [release workflow](.github/workflows/wheels.yml) sets the title to
 `BigRabbit v1.2.3` from the tag. The Markdown file supplies only the body.

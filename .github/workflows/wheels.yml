@@ -15,18 +15,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check bilingual release notes before the CUDA build
         if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: python
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
-          for heading in '## 简体中文' '## English'; do
-            if ! grep -Fxq "$heading" "$notes"; then
-              echo "::error file=$notes::Missing $heading"
-              exit 1
-            fi
-          done
-          if grep -Eq '^# BigRabbit |<!-- TODO' "$notes"; then
-            echo "::error file=$notes::Remove the release title and any remaining template prompts."
-            exit 1
-          fi
+          import os
+          from pathlib import Path
+
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          notes = Path(f"docs/releases/{version}.md").read_text(encoding="utf-8")
+          intro, _, rest = notes.partition("<details>\n<summary>简体中文</summary>")
+          chinese, _, english = rest.partition("</details>")
+          if not (intro.strip() and chinese.strip() and english.strip()):
+              raise SystemExit("Follow docs/releases/TEMPLATE.md with a collapsed Chinese translation between the English summary and sections.")
+          if notes.lstrip().startswith("# BigRabbit ") or "<!-- TODO" in notes:
+              raise SystemExit("Remove the release title and any remaining template prompts.")
       - name: Make room for the CUDA build on the disposable runner
         if: runner.environment == 'github-hosted'
         run: |
