@@ -13,6 +13,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Check bilingual release notes before the CUDA build
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          for heading in '## 简体中文' '## English'; do
+            if ! grep -Fxq "$heading" "$notes"; then
+              echo "::error file=$notes::Missing $heading"
+              exit 1
+            fi
+          done
+          if grep -Eq '^# |<!-- TODO' "$notes"; then
+            echo "::error file=$notes::Remove the release title and any remaining template prompts."
+            exit 1
+          fi
       - name: Make room for the CUDA build on the disposable runner
         if: runner.environment == 'github-hosted'
         run: |
@@ -56,9 +70,18 @@ jobs:
         with:
           name: bigrabbit-linux-x86_64
       - name: Publish the installer, wheels and bundle together
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           tar -xzf bigrabbit-linux-x86_64.tar.gz
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md" install.sh dist/*.whl bigrabbit-linux-x86_64.tar.gz
+          title="BigRabbit $GITHUB_REF_NAME"
+          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" \
+            --notes-file "$notes" install.sh dist/*.whl bigrabbit-linux-x86_64.tar.gz
+          gh release view "$GITHUB_REF_NAME" --json name,body |
+            jq -e --arg title "$title" --rawfile notes "$notes" '
+              def trim_newlines: sub("\n+$"; "");
+              .name == $title and (.body | trim_newlines) == ($notes | trim_newlines)
+            '
