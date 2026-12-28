@@ -22,6 +22,19 @@
 
 <p align="center"><sub>遇到有风险的工具调用，DSH 会先征求你的同意。其他智能体照常运行。 <a href="docs/zh-CN/safety.md#开始使用">默认启用 Safety 的模型</a></sub></p>
 
+## v0.0.3 更新亮点
+
+- 🎬 **本地生成视频。** MiniMax-H3 生成带立体声的视频，Wan2.1 1.3B / 14B 生成无声视频。可预览、暂停、恢复，并比较候选结果。[视频指南](docs/zh-CN/video.md)
+- 🧠 **运行超出显存容量的稠密模型。** Muse Glimmer 1.5 30B 支持 BF16 和 GGUF 权重，可用于对话、图片和工具调用，由 CPU 和 GPU 分担计算。[模型说明](docs/zh-CN/models.md#muse-glimmer-15-30b)
+- ⚡ **默认启用自适应 DFlash2。** Qwen4-35B-A3B、Qwen3.8-Flash-Next 和 Glimmer 根据实测耗时与接受率调整起草步数，普通解码更快时降为 0 步。
+- 📚 **更长的上下文，更稳的并发。** `kv-hybrid` 按需释放 KV 页，启动时按实际可用显存规划并发，最多 64 路。
+- 🛠️ **显存不足时可恢复。** 失败的请求收到 HTTP 503，无需重新加载模型，正在生成的回复可继续输出。
+
+> [!IMPORTANT]
+> 从 v0.0.2 升级？默认的 DFlash2 可能额外下载草稿模型（229 MiB 至 1.75 GiB），`--kv-placement overflow` 和 `tiered` 已改名。请先阅读[升级前请看](https://github.com/ProjectDMX/BigRabbit/releases/tag/v0.0.3)。
+
+[完整发布说明](https://github.com/ProjectDMX/BigRabbit/releases/tag/v0.0.3) · [全部版本](https://github.com/ProjectDMX/BigRabbit/releases)
+
 ## 支持的模型
 
 <table>

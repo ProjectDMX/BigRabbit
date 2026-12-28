@@ -20,6 +20,19 @@
 
 <p align="center"><sub>DSH asks before running a flagged tool call. Other agents keep working. <a href="docs/safety.md#start">Models with built-in Safety</a></sub></p>
 
+## What's new in v0.0.3
+
+- 🎬 **Local video generation.** Stereo-audio video with MiniMax-H3 and silent video with Wan2.1 1.3B / 14B. Preview, pause, resume and compare candidates. [Video guide](docs/video.md)
+- 🧠 **Dense models beyond GPU memory.** Muse Glimmer 1.5 30B runs chat, images and tool calls from BF16 or GGUF, with the CPU and GPU sharing the work. [Models](docs/models.md#muse-glimmer-15-30b)
+- ⚡ **Adaptive DFlash2 by default.** Qwen4-35B-A3B, Qwen3.8-Flash-Next and Glimmer pick the draft length from measured cost and acceptance, down to zero when ordinary decoding is faster.
+- 📚 **Longer contexts, steadier concurrency.** `kv-hybrid` releases KV pages on demand, and startup plans up to 64 concurrent requests from the memory actually available.
+- 🛠️ **Recovers from out-of-memory.** A failed request returns HTTP 503 without a model reload, and replies already streaming can keep going.
+
+> [!IMPORTANT]
+> Upgrading from v0.0.2? The DFlash2 default may download a draft model (229 MiB to 1.75 GiB), and `--kv-placement overflow` / `tiered` were renamed. Read [Before upgrading](https://github.com/ProjectDMX/BigRabbit/releases/tag/v0.0.3) first.
+
+[Full release notes](https://github.com/ProjectDMX/BigRabbit/releases/tag/v0.0.3) · [All releases](https://github.com/ProjectDMX/BigRabbit/releases)
+
 ## Supported models
 
 <table>
