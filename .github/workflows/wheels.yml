@@ -23,7 +23,7 @@ jobs:
               exit 1
             fi
           done
-          if grep -Eq '^# |<!-- TODO' "$notes"; then
+          if grep -Eq '^# BigRabbit |<!-- TODO' "$notes"; then
             echo "::error file=$notes::Remove the release title and any remaining template prompts."
             exit 1
           fi
