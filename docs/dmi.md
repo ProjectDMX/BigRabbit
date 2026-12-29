@@ -128,6 +128,37 @@ The report has six attention entries for the six generated tokens, at positions 
 - Each page weight is averaged over query heads and the layers in `attention_layers`. Select a single layer to isolate it. The report does not contain a dense per-head attention matrix.
 - The model must support [grouped attention observations](safety.md#observe-attention). An unsupported selection stops startup and lists the available layers.
 
+## Airport Express
+
+To reproduce the [timetable comparison](model-inspection.md), follow the [setup and steps 1–2](#read-hidden-states) to prepare the probe. Start Qwen4 as shown in [step 3](#3-run-and-inspect). For the single RTX 4090 run, we added `--max-running-requests 4 --prefix-cache-host-gib 2` to the launch command.
+
+Run this client from the repository root in a second terminal. The [example data](examples/inspection/airport.json) includes two prompts per language, the candidate words and their token IDs. Keep the leading spaces in the English candidates.
+
+```bash
+python3 - <<'PY'
+import json, math, urllib.request
+
+def post(route, body):
+    req = urllib.request.Request("http://127.0.0.1:1919/v1/" + route,
+                                 json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as response:
+        return json.load(response)
+
+with open("docs/examples/inspection/airport.json", encoding="utf-8") as f:
+    example = json.load(f)
+for language in ("en", "zh-CN"):
+    for row in example[language]:
+        body, words = row["completion"], row["candidates"]
+        word = post("completions", body)["choices"][0]["text"]
+        scores = post("score", {"prompt": body["prompt"], "token_ids": [w["token_id"] for w in words]})
+        values = scores["results"][0]["logprobs"]
+        print(body["prompt"][-25:], word, {w["text"]: f'{math.exp(v["logprob"]):.1%}'
+                                            for w, v in zip(words, values)})
+PY
+```
+
+Read the four new **generation** entries in `observations.jsonl` with `completion_tokens` equal to 1. In `attention[0][1]`, keys `0` and `1` cover the two timetable entries (16 tokens each), and `2` covers the unfinished sentence (5 tokens). In the example data, `channel_0` is the layer 15 probe value at the final input position. Score requests generate no words. Their log probabilities use the full vocabulary, so the two percentages need not sum to 100%.
+
 ## Inspect live GPU tensors
 
 **Starting here?** Complete the [setup and steps 1–2](#read-hidden-states) to set `BR_MODEL` and `BR_PY` and create `layer_probe.py`, `channel.npz` and `observe.json`. Skip the HTTP server.

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 570 167" width="570" height="167" font-family="Arial, Helvetica, &quot;Noto Sans CJK SC&quot;, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" style="font-variant-numeric:tabular-nums">
+<title>DMI 读取模型内部信号</title>
+<rect x="0" y="0" width="570" height="167" fill="#f7f8fc" rx="16" />
+<g transform="translate(16 15) scale(0.84)" >
+<defs>
+            <g id="br-slab" stroke-width="1.2" stroke-linejoin="round">
+              <path d="M7 30L78 49L136 25V30L78 54L7 35Z" stroke="#24233a" fill="#f5f7fa"/>
+              <path d="M7 30L67 6L136 25L78 49Z" fill="#fff" stroke="#24233a"/>
+              <path d="M78 49V54" stroke="#24233a"/>
+              <path d="M28 28L69 12L115 25L75 41Z" fill="#eae4fa" stroke="#6541b5"/>
+              <path d="M39 31L80 15M51 34L92 18M63 38L104 22M59 16L105 29M49 20L94 33M39 24L84 37" stroke="#6541b5" stroke-width=".78"/>
+            </g>
+          </defs>
+          <use xlink:href="#br-slab" y="56"/><use xlink:href="#br-slab" y="39"/><use xlink:href="#br-slab" y="22"/><use xlink:href="#br-slab" y="5"/>
+          <path d="M50 25L60 21L83 27L73 31Z" fill="#6541b5"/>
+          <g fill="#6541b5" stroke="#fff" stroke-width="1.6"><circle cx="130" cy="34" r="3.7"/><circle cx="130" cy="51" r="3.7"/><circle cx="130" cy="68" r="3.7"/></g>
+</g>
+<g transform="translate(142 34) scale(0.75)" fill="none" color="#6342b8" stroke="#6342b8" stroke-width="1.8">
+<path d="M0 26H8Q16 26 16 36V41Q16 45 23 45M0 64H8Q16 64 16 54V49Q16 45 23 45M0 45H60L53 39M60 45L53 51"/>
+</g>
+<g transform="translate(193 20) scale(0.84)" stroke-linejoin="round">
+<path d="M8 73L79 94L135 70V76L79 101L8 80Z" stroke="#24233a" fill="#eae4fa" stroke-width="1.25"/>
+          <path d="M8 73L63 49L135 70L79 94Z" stroke="#24233a" fill="#fff" stroke-width="1.25"/>
+          <path d="M40 75L66 64L105 73L78 85Z" fill="#cbf1e8" stroke="#027c66" stroke-width="1.5"/>
+          <g stroke="#6541b5" fill="none" stroke-width="1.25" stroke-dasharray="3 3"><path d="M33 34V69M112 34V70M72 48V75"/></g>
+          <path d="M21 33C21 5 122 5 122 33V43C122 71 21 71 21 43Z" stroke="#24233a" fill="#6541b5" stroke-width="1.3"/>
+          <ellipse cx="71.5" cy="33" rx="50.5" ry="21" fill="#eae4fa" stroke="#24233a" stroke-width="1.3"/>
+          <ellipse cx="71.5" cy="33" rx="35" ry="13" fill="#fff" stroke="#6541b5" stroke-width="1.2"/>
+          <path d="M42 33H56L61 29L65 36L74 23L78 43L84 29L88 33H101" stroke="#027c66" stroke-width="2" fill="none"/>
+          <g fill="#fff"><circle cx="99" cy="54" r="1.6"/><circle cx="105" cy="52" r="1.6"/></g>
+</g>
+<g transform="translate(319 39) scale(0.8)" fill="none" stroke="#6342b8" stroke-width="1.8">
+<path d="M0 45H16Q23 45 23 36V21Q23 14 30 14H59L52 8M59 14L52 20M16 45Q23 45 23 54V70Q23 77 30 77H59L52 71M59 77L52 83"/>
+</g>
+<text x="76" y="143" font-size="22" font-weight="700" fill="#242639" text-anchor="middle" >模型推理</text>
+<g transform="translate(380 31) scale(0.95)" stroke="#6342b8" stroke-width="1.8" fill="none" stroke-linejoin="round">
+<path d="M9 3V11M17 3V11M25 3V11M33 3V11M9 31V39M17 31V39M25 31V39M33 31V39M3 9H9M3 17H9M3 25H9M3 33H9M33 9H39M33 17H39M33 25H39M33 33H39"/><rect x="7" y="7" width="28" height="28" rx="5" fill="#eae4fa"/><rect x="14" y="14" width="14" height="14" rx="2"/><path d="M14 21H28M21 14V28"/>
+</g>
+<text x="431" y="58" font-size="20" font-weight="650" fill="#242639" text-anchor="start" >查看模型信号</text>
+<text x="253" y="143" font-size="22" font-weight="700" fill="#242639" text-anchor="middle" >DMI</text>
+<g transform="translate(380 92) scale(0.95)" stroke="#00745e" stroke-width="1.8" fill="#cbf1e8" stroke-linejoin="round">
+<path d="M6 8Q14 9 21 3Q28 9 36 8V20Q35 31 21 39Q7 31 6 20Z"/><path d="M13 20L19 26L30 14" fill="none" stroke-width="3"/>
+</g>
+<text x="431" y="119" font-size="20" font-weight="650" fill="#242639" text-anchor="start" >审核助手操作</text>
+</svg>

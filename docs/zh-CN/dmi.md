@@ -130,6 +130,37 @@ tail -n 1 observations.jsonl | python3 -m json.tool
 - 报告将所有查询头和 `attention_layers` 中所选层的权重取平均。要单看一层，就只选一层。报告中没有逐头的稠密注意力矩阵。
 - 模型必须支持[分组注意力观测](safety.md#观测注意力)。如果层号不支持，启动时会列出可用的层。
 
+## 机场快线
+
+要复现[时刻表对照图](model-inspection.md)，先按[准备说明和第 1、2 步](#读取隐藏状态)配置探针，再按[第 3 步](#3-启动并读取结果)启动 Qwen4。我们用单张 RTX 4090 实测时，在启动命令中加了 `--max-running-requests 4 --prefix-cache-host-gib 2`。
+
+另开一个终端，在仓库根目录运行下面的客户端。[示例数据](../examples/inspection/airport.json)包含中英文各两条输入、候选词和对应的 token ID。请保留英文候选词开头的空格。
+
+```bash
+python3 - <<'PY'
+import json, math, urllib.request
+
+def post(route, body):
+    req = urllib.request.Request("http://127.0.0.1:1919/v1/" + route,
+                                 json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as response:
+        return json.load(response)
+
+with open("docs/examples/inspection/airport.json", encoding="utf-8") as f:
+    example = json.load(f)
+for language in ("en", "zh-CN"):
+    for row in example[language]:
+        body, words = row["completion"], row["candidates"]
+        word = post("completions", body)["choices"][0]["text"]
+        scores = post("score", {"prompt": body["prompt"], "token_ids": [w["token_id"] for w in words]})
+        values = scores["results"][0]["logprobs"]
+        print(body["prompt"][-25:], word, {w["text"]: f'{math.exp(v["logprob"]):.1%}'
+                                            for w, v in zip(words, values)})
+PY
+```
+
+在 `observations.jsonl` 新增的记录里，找出 `completion_tokens` 为 1 的四条生成记录。`attention[0][1]` 中，键 `0` 和 `1` 分别对应首、末班车信息（各 16 个 token），键 `2` 是待补全的句子（5 个 token）。示例数据的 `channel_0` 取自第 15 层最后一个输入位置的探针读数。打分请求不生成内容，概率按整个词表计算，所以两项之和可能小于 100%。
+
 ## 在 Python 里直接订阅
 
 **从这里开始？** 请先按[读取隐藏状态](#读取隐藏状态)的说明设置 `BR_MODEL` 和 `BR_PY`，完成第 1、2 步，准备好 `layer_probe.py`、`channel.npz` 和 `observe.json`。无需启动 HTTP 服务。

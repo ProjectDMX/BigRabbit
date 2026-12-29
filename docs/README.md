@@ -11,6 +11,7 @@
 | Start a server and send your first request | [Quick start](quickstart.md) |
 | Choose a checkpoint or serve images | [Models](models.md) · [GGUF memory requirements](gguf-memory.md) |
 | Generate video locally | [Sample, benchmarks and commands](video.md) |
+| See what the model pays attention to | [Model Inspection](model-inspection.md) |
 | Read hidden states, attention and logits | [DMI guide](dmi.md) · [Scoring and plugins](logit-readouts.md) |
 | Build a custom model inspection | [DMI extension contract](dmi-extensions.md) · [Probe and listener](examples/inspection/) · [HTTP plugin](examples/topk/) |
 | Configure probes, policies and tool approval | [Safety](safety.md) |
