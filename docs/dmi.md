@@ -157,7 +157,11 @@ for language in ("en", "zh-CN"):
 PY
 ```
 
-Read the four new **generation** entries in `observations.jsonl` with `completion_tokens` equal to 1. In `attention[0][1]`, keys `0` and `1` cover the two timetable entries (16 tokens each), and `2` covers the unfinished sentence (5 tokens). In the example data, `channel_0` is the layer 15 probe value at the final input position. Score requests generate no words. Their log probabilities use the full vocabulary, so the two percentages need not sum to 100%.
+Find the four new **generation** entries in `observations.jsonl` with `completion_tokens` equal to 1. We read attention at layer 15 to match the probe above. The sample data also records that probe’s reading at the last input token as `channel_0`.
+
+We wrote both the English and Chinese prompts so each timetable entry fills one 16-token page. In `attention[0][1]`, page `0` covers the first train, page `1` the last train, and page `2` the five tokens of the unfinished sentence. If you change the wording or tokenizer, check the page boundaries before interpreting the chart.
+
+Score requests generate no text. The script converts each candidate’s log probability to a percentage. The model scores the entire vocabulary, so the two percentages need not add up to 100%.
 
 ## Inspect live GPU tensors
 

@@ -1,5 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 570 167" width="570" height="167" font-family="Arial, Helvetica, &quot;Noto Sans CJK SC&quot;, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" style="font-variant-numeric:tabular-nums">
-<title>How DMI reads model signals</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 570 167" width="570" height="167" font-family="Arial, Helvetica, &quot;Noto Sans CJK SC&quot;, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" style="font-variant-numeric:tabular-nums" role="img" lang="en" aria-labelledby="title" aria-describedby="desc">
+<title id="title">How DMI reads model signals</title>
+<desc id="desc">DMI reads signals from the model during inference. Applications can use them to inspect predictions, and Safety can flag actions for review.</desc>
+<style>
+@media (prefers-color-scheme: dark) {
+  [fill="#f7f8fc"] { fill: #171e2b }
+  [fill="#242639"] { fill: #f1f5fc }
+  [fill="#fff"], [fill="#f5f7fa"] { fill: #28364b }
+  [stroke="#24233a"] { stroke: #b6c6df }
+  [fill="#eae4fa"] { fill: #4a3976 }
+  [fill="#6541b5"] { fill: #bda5ff }
+  [stroke="#6342b8"], [stroke="#6541b5"] { stroke: #bda5ff }
+  [fill="#cbf1e8"] { fill: #123e3b }
+  [stroke="#00745e"], [stroke="#027c66"] { stroke: #64dec0 }
+}
+</style>
 <rect x="0" y="0" width="570" height="167" fill="#f7f8fc" rx="16" />
 <g transform="translate(16 15) scale(0.84)" >
 <defs>
