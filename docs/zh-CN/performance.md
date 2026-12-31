@@ -174,3 +174,13 @@ GPQA Diamond · BeyondAIME · APEX Shortlist · HMMT · MATH-500
 </details>
 
 [复现表格与启动命令](../data/serving-0.0.2.csv) · [数据集与脚本](../../benchmarks/serving/throughput/)
+
+## 社区实测榜
+
+同一显卡、同一模型，按整轮平均输出吞吐取最高值。[提交成绩 →](https://github.com/ProjectDMX/BigRabbit/issues/new?template=6-benchmark.yml)
+
+### RTX 4070 · 12 GB
+
+| 模型 | 最高 tok/s | 量化 | 贡献者 | 时长 | 数据集 | 并发 |
+|:---|---:|:---|:---|---:|:---|:---|
+| Qwen4-35B-A3B | **214.9** | UD-Q4_K_XL | [Joseph Ao](https://github.com/killerfrost22) · [#6](../../benchmarks/serving/qwen4-rtx4070.md) | 180 秒 | MATH | 固定 16 路 |
