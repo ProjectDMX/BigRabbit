@@ -15,6 +15,7 @@ setting with your results.
 | [FP8](fp8/) | `fp8_numeric.py` compares outputs against FP64 references. `fp8_triton_cold.py` measures first-call latency. |
 | [host](host/) | `host_copy_segments.py` checks segmented CPU copies. `host_copy_segments_gpu.py` checks CUDA transfers and `copy_bandwidth.py` measures throughput. `host_restore_bytes.py` needs a server with host prefix caching. |
 | [serving](serving/) | `engine_roles.py` runs offline batches. `engine_http.py` and `engine_shared_prefix.py` exercise a running server. `concurrency_control_http.py` launches servers and records per-case reports. |
+| [quality_golden](quality_golden/) | The committed golden prompt set for the build regression gate. Capture references and run the gate with `python -m bigrabbit.quality` — see [quality](../docs/quality.md#automated-build-regression-gate). |
 
 Use a **disposable checkout** for `concurrency_control_http.py`.
 Some cases register test strategies by editing files under `--tree`. Use absolute

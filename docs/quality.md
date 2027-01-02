@@ -94,6 +94,95 @@ ARC used temperature 1 and top-p 0.95. The FreeToken adapter used in this evalua
 per-request seeds. The engines and concurrency levels varied across runs,
 so the scores reflect the full serving configurations.
 
+## Automated build regression gate
+
+The benchmark above is a manual, point-in-time evaluation. Between evaluation
+windows, quantization and kernel changes can still drift silently. The quality
+gate turns the "did the build get worse?" question into a repeatable check:
+a small committed golden prompt set is teacher-forced through one reference
+build, and every later build is compared against that capture with two metrics
+and a pass/fail verdict.
+
+The gate lives in `python/bigrabbit/quality/` (metric core and schema are pure
+standard library) and uses the golden set in
+[`benchmarks/quality_golden/`](../benchmarks/quality_golden/prompts.json).
+
+### What it measures
+
+For every golden position (one token of each prompt's continuation):
+
+- **Top-1 agreement** — the fraction of positions where the build's highest-scoring
+  token equals the reference build's. Ties resolve to the lowest token ID.
+- **KL(REF‖RUN)** — the reference distribution renormalized over the stored
+  support (reference top-k plus the continuation token) against the same
+  support under the new build, averaged over positions. A position where the
+  new build gives zero probability to a token the reference weights positively
+  contributes an infinite KL, so the gate fails.
+
+The verdict passes when agreement is at least `thresholds.min_top1_agreement`
+and the mean KL is at most `thresholds.max_mean_kl` (boundaries pass). Both
+thresholds are stored in the reference file; the shipped defaults
+(0.95 / 0.10 nats) are starting points — calibrate them on the first real
+captures of your checkpoint before trusting a FAIL.
+
+### Capture a reference
+
+Capture needs the checkpoint and a GPU; run it in a maintenance window on a
+quiet machine. Per [CONTRIBUTING](../CONTRIBUTING.md), name the build,
+checkpoint, precision and hardware — the command records them in the file:
+
+```bash
+export PYTHONPATH="$PWD/python"
+python -m bigrabbit.quality capture \
+  --model "$BR_MODEL" --precision fp8 --hardware "1×RTX 4090" \
+  --out benchmarks/quality_golden/reference-$(git rev-parse --short HEAD)-fp8.json
+```
+
+The capture prefills prompt + continuation through the engine's DMI logits
+([observe generation](logit-readouts.md#observe-generation)), stores the
+reference top-1, the top-k support and every reference logprob, and records
+the decode-stable prefix texts the HTTP backend replays. Reference files are
+schema-versioned (`schema_version: 1`); `python -m bigrabbit.quality validate
+REF.json` rejects files from other versions or with missing fields.
+
+### Run the gate
+
+Against a serving build (no local GPU, no tokenizer needed — the server's
+`/v1/score` readout supplies the logprobs; top-1 is then restricted to the
+stored support):
+
+```bash
+python -m bigrabbit.quality compare --reference REF.json \
+  --url http://127.0.0.1:1919
+```
+
+For an exact full-vocabulary top-1 (release-blocking verdicts), use the engine
+backend on the build machine:
+
+```bash
+python -m bigrabbit.quality compare --reference REF.json \
+  --backend engine --model "$BR_MODEL"
+```
+
+Exit codes: `0` pass, `1` gate fail, `2` environment or usage error (bad
+reference, unreachable server, tokenizer round-trip drift). Add `--json OUT`
+for machine-readable results and `--min-top1` / `--max-kl` to override the
+stored thresholds. The score backend verifies the server's prompt-token counts
+against what capture recorded; a mismatch aborts instead of guessing.
+
+### Relationship to the manual evaluation
+
+The gate systematizes what the benchmark above does by hand: it does not
+replace six-benchmark evaluation, it catches *unintended* per-build drift
+(quantization kernels, attention changes, scheduler edits) between evaluation
+windows. A passing gate is necessary, not sufficient, for a release.
+
+The gate is deliberately not part of the GPU-free CI suite: it needs the real
+model on real hardware. A future CI integration would belong in a scheduled
+maintenance job with a GPU runner, comparing the candidate build against the
+reference committed on this branch; that design note is tracked with the issue
+for this feature.
+
 ## Benchmark sources
 
 | Dataset | Frozen revision and selection |

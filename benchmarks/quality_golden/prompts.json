@@ -1,0 +1,54 @@
+{
+ "golden_set": "bigrabbit-quality-golden-v1",
+ "notes": "Small synthetic teacher-forcing set. Categories: arithmetic (numeric-precision regressions in quantized kernels), code (structural syntax drift on high-confidence tokens), needle (attention/KV-cache correctness at length). Continuations are short by design; capture cost stays low. Keep a leading space or newline at the prompt/continuation boundary so tokenization does not merge across it.",
+ "prompts": [
+  {
+   "id": "arith-01",
+   "category": "arithmetic",
+   "prompt": "Compute 17 * 234 step by step. The final answer is",
+   "continuation": " 3978."
+  },
+  {
+   "id": "arith-02",
+   "category": "arithmetic",
+   "prompt": "What is 144 divided by 12? Answer with the number only.\nAnswer:",
+   "continuation": " 12"
+  },
+  {
+   "id": "arith-03",
+   "category": "arithmetic",
+   "prompt": "A train travels 90 kilometers per hour. In 5 hours it covers",
+   "continuation": " 450 kilometers."
+  },
+  {
+   "id": "code-01",
+   "category": "code",
+   "prompt": "def add(a, b):\n    ",
+   "continuation": "return a + b\n"
+  },
+  {
+   "id": "code-02",
+   "category": "code",
+   "prompt": "def first_word(text):\n    words = text.split()\n    ",
+   "continuation": "return words[0]\n"
+  },
+  {
+   "id": "code-03",
+   "category": "code",
+   "prompt": "# Print the numbers 1 to 5, one per line.\nfor i in range(1, 6):\n    ",
+   "continuation": "print(i)\n"
+  },
+  {
+   "id": "needle-01",
+   "category": "needle",
+   "prompt": "Read the warehouse report below. Only the report matters.\n\nThe warehouse ledger lists crate 1 on aisle 2 with a mass of 127 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 2 on aisle 3 with a mass of 134 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 3 on aisle 4 with a mass of 141 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 4 on aisle 5 with a mass of 148 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 5 on aisle 6 with a mass of 155 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 6 on aisle 7 with a mass of 162 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 7 on aisle 8 with a mass of 169 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 8 on aisle 9 with a mass of 176 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 9 on aisle 1 with a mass of 183 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 10 on aisle 2 with a mass of 190 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 11 on aisle 3 with a mass of 197 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 12 on aisle 4 with a mass of 204 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 13 on aisle 5 with a mass of 211 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 14 on aisle 6 with a mass of 218 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 15 on aisle 7 with a mass of 225 kilograms. Inventory staff verified the seal and recorded the count at the desk. The secret code for the north dock is BLUE-77. The warehouse ledger lists crate 16 on aisle 2 with a mass of 127 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 2 on aisle 3 with a mass of 134 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 3 on aisle 4 with a mass of 141 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 4 on aisle 5 with a mass of 148 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 5 on aisle 6 with a mass of 155 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 6 on aisle 7 with a mass of 162 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 7 on aisle 8 with a mass of 169 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 8 on aisle 9 with a mass of 176 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 9 on aisle 1 with a mass of 183 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 10 on aisle 2 with a mass of 190 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 11 on aisle 3 with a mass of 197 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 12 on aisle 4 with a mass of 204 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 13 on aisle 5 with a mass of 211 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 14 on aisle 6 with a mass of 218 kilograms. Inventory staff verified the seal and recorded the count at the desk. The warehouse ledger lists crate 15 on aisle 7 with a mass of 225 kilograms. Inventory staff verified the seal and recorded the count at the desk. \n\nQuestion: what is the secret code for the north dock? Answer with the code only.\nAnswer:",
+   "continuation": " BLUE-77"
+  },
+  {
+   "id": "needle-02",
+   "category": "needle",
+   "prompt": "Read the meeting notes below.\n\nMinutes of the week 1 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 2 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 3 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 4 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 5 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 6 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 7 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 8 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 9 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 10 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 11 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 12 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 13 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 14 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 15 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Action item: the release checklist lives in room 42B until Friday. Minutes of the week 1 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 2 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 3 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 4 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 5 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 6 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 7 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 8 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 9 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 10 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 11 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 12 meeting note that the kernel team finished its review and scheduled the follow-up for next week. Minutes of the week 13 meeting note that the serving team finished its review and scheduled the follow-up for next week. Minutes of the week 14 meeting note that the tokenizer team finished its review and scheduled the follow-up for next week. Minutes of the week 15 meeting note that the kernel team finished its review and scheduled the follow-up for next week. \n\nQuestion: in which room does the release checklist live? Answer with the room only.\nAnswer:",
+   "continuation": " 42B"
+  }
+ ]
+}

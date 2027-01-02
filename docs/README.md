@@ -22,7 +22,7 @@
 
 - [Agent workloads](performance.md#agent-workloads) covers concurrent coding sessions and an eight-agent replay.
 - [Serving performance](performance.md#sustained-throughput) compares concurrent throughput and single-request speeds.
-- [Quantization quality](quality.md) compares expert memory use and scores across six benchmarks.
+- [Quantization quality](quality.md) compares expert memory use and scores across six benchmarks, and documents the [automated build regression gate](quality.md#automated-build-regression-gate).
 
 ## Development
 
