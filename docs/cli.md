@@ -137,6 +137,7 @@ br serve --model RadixArk/Qwen3.8-Flash-Next-NVFP4 --safety-config ./plan.json
 |---|---|---|
 | `--host` | 127.0.0.1 | Bind address |
 | `--port` | 1919 | Bind port |
+| `--api-key` | none (auth off) | Require this key on protected routes (`Authorization: Bearer <key>` or `x-api-key`). Repeat the flag, or comma-separate values, for several keys; defaults to `$BIGRABBIT_API_KEY` when the flag is absent. See [API key authentication](#api-key-authentication) |
 | `--gpu` | first GPU | GPU(s), comma-separated, one per TP rank: a UUID from `nvidia-smi -L` (a unique prefix is enough) or an `nvidia-smi` index |
 | `--tp-size`, `--tensor-parallel-size` | 1 | Tensor-parallel size. Qwen4-35B-A3B, Flash-Next and Muse Glimmer 1.5 support 1 and 2 |
 | `--disable-pynccl` | PyNCCL on | Use torch's NCCL path for tensor-parallel communication |
@@ -149,6 +150,42 @@ br serve --model RadixArk/Qwen3.8-Flash-Next-NVFP4 --safety-config ./plan.json
 | `--decode-log-interval` | 40 | Print a scheduler status line every N decode steps |
 | `--cors-origins` | local Tauri/Vite origins | Comma-separated CORS allow-list; `''` disables, `*` allows any |
 | `--shell-mode` | off | Set by `br shell --model`; not needed directly |
+
+#### API key authentication
+
+The server does not authenticate by default. With `--api-key` (or the
+`BIGRABBIT_API_KEY` environment variable; the flag wins), protected routes
+require the key: send it as `Authorization: Bearer <key>`, or the `x-api-key`
+header. Repeat the flag, or comma-separate values, to accept several keys —
+any one of them authenticates.
+
+These stay open even with a key set: `GET /health` (the lifecycle probe) and
+the read-only metrics endpoints (`GET /v1/stats`, `GET /v1/telemetry`,
+`GET /v1/requests`) — they hold no prompt text and generate nothing, so every
+client can poll them before it knows a key. Everything else — the whole
+`/v1/*` surface (chat, completions, messages, responses, models, cache
+control, safety, admin) and `/generate` — answers HTTP 401 with the usual
+`{"error": {...}}` body when the key is missing or wrong. Comparison is
+constant-time, and the server never logs the keys.
+
+A server started with a key needs its co-located clients to carry it:
+`br launch` reads `BIGRABBIT_API_KEY` and hands the same key to the agent it
+configures (and to its own model discovery); `br ctl`, `br shell` and the
+daemon send it too. With no key configured anywhere, everything behaves
+exactly as before — and a keyless server binding a non-loopback `--host`
+logs one startup warning (warn, never refuse).
+
+All of those clients resolve the credential through one shared connection
+module (`bigrabbit/connection.py`), so a new client needs no auth code of its
+own. The daemon binds the credential to each server instance it manages: the
+key a serve starts with (its own `--api-key`, else the environment at that
+moment) is captured with the instance, and stop/restart/switch and daemon
+re-adoption keep using that instance's key — a later change to the daemon's
+environment cannot retarget it. DSH's Safety and Metrics plugins get the same
+connection settings as the chat provider (base URL, instance binding and
+credential, by environment reference). `br launch --dry-run` masks every
+credential — including keys embedded in serialized agent config — so its
+output is safe to share for troubleshooting.
 
 #### Choosing a GPU
 
@@ -407,6 +444,10 @@ The launcher reads `/v1/models`, configures the agent and installs its CLI if ne
 Pass `-y` to approve installation without an interactive terminal. The launcher
 removes cloud chat keys such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the
 agent's environment. [DSH web search](#web-tools) uses a separate key.
+If the server was started with an API key, export the same key as
+`BIGRABBIT_API_KEY` before running `br launch`: the launcher hands it to the
+agent and uses it for model discovery. Unset, the agent keeps sending the
+placeholder key, which a server without auth ignores.
 
 | Flag | Meaning |
 |---|---|
@@ -736,6 +777,7 @@ the listed jobs and discard the rest. An empty list discards the entire group.
 | Variable | Meaning |
 |---|---|
 | `BIGRABBIT_HOST` | Default server URL for `br shell` and `br launch` |
+| `BIGRABBIT_API_KEY` | The server instance's API key: `br serve` accepts it when `--api-key` is absent; `br launch`, `br ctl`, `br shell` and the daemon send it |
 | `BIGRABBIT_API_LOG_DIR` | Append every API request as JSON lines under this directory |
 | `BIGRABBIT_SAFETY_CONFIG` | Plan path or `off` when the caller omits `--safety-config` |
 | `BIGRABBIT_BENCHBW_PATH` | Bandwidth profile path for `br serve` at TP 1 |

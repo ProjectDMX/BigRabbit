@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Tuple
 
 import torch
@@ -17,11 +17,21 @@ from bigrabbit.ports import add_serve_address, check_serve_ports
 from bigrabbit.protocol.function_call_parser import SUPPORTED_TOOL_CALL_PARSERS
 from bigrabbit.utils import init_logger, load_tokenizer
 
+from .auth import API_KEY_ENV, keys_from_env, normalize_keys
+
 
 @dataclass(frozen=True)
 class ServerArgs(SchedulerConfig):
     server_host: str = "127.0.0.1"
     server_port: int = 1919
+    # API keys the server accepts on protected routes (see server/auth.py).
+    # Empty = auth disabled: every request passes unchanged, and a non-loopback
+    # bind logs one startup warning ("warn, never refuse"). Configured with
+    # --api-key (repeatable, comma-separated values allowed) or API_KEY_ENV.
+    # repr=False: this dataclass is logged in full at INFO right after parsing
+    # (parse_args), and a key must never reach the log — the field stays out of
+    # every repr()/traceback rendering of ServerArgs.
+    api_keys: tuple[str, ...] = field(default=(), repr=False)
     num_tokenizer: int = 0
     silent_output: bool = False
     # The terminal shell is attached to this server (br shell --model / br serve --shell-mode).
@@ -771,6 +781,19 @@ def parse_args(
         ),
     )
 
+    parser.add_argument(
+        "--api-key",
+        action="append",
+        default=None,
+        metavar="KEY",
+        help=(
+            "Require this API key on protected routes ('Authorization: Bearer <key>' or "
+            f"'x-api-key'). Repeat the flag, or comma-separate values, for several keys. "
+            f"Defaults to ${API_KEY_ENV} when the flag is absent. Unset: no authentication "
+            "(the loopback default); binding a non-loopback address then warns at startup."
+        ),
+    )
+
     # Parse arguments
     kwargs = parser.parse_args(args).__dict__.copy()
     if kwargs["stream_backend"] == "disk" and not kwargs["stream_layers"]:
@@ -778,6 +801,13 @@ def parse_args(
     if kwargs["stream_layers"] < 0:
         parser.error(f"--stream-layers must be >= 0, got {kwargs['stream_layers']}")
     check_gpu_count(parser, kwargs["gpu"], kwargs["tensor_parallel_size"])
+
+    # --api-key wins over the environment; either may list several keys. The
+    # flag's append list is None (absent) vs [] (given but empty -> auth off).
+    api_key_flags = kwargs.pop("api_key")
+    kwargs["api_keys"] = (
+        normalize_keys(api_key_flags) if api_key_flags is not None else keys_from_env()
+    )
 
     if serving:
         from bigrabbit.hardware import gpu_problem

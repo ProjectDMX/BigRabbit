@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict
 from .args import ServerArgs
 from .anthropic_api import register_anthropic_routes
 from .accounting import AdmissionClosedError, register_accounting_routes
+from . import auth
 from .control_api import register_control_routes, require_instance
 from .tool_decisions import ToolDecisions
 from .generation import BACKEND_UNAVAILABLE, unavailable_reason
@@ -61,12 +62,26 @@ _MODEL_SAMPLING: Dict[str, Any] = {}
 # shutdown is treated as expected — no ERROR log, no "failed" latch. See run_backend_supervisor.
 _SHUTTING_DOWN = threading.Event()
 BACKEND_DEATH_EXIT_GRACE_S = 10.0
+# The keys this process accepts (set by run_api_server from ServerArgs.api_keys
+# before anything serves). Empty = auth disabled: the middleware below passes
+# every request through, so the no-key default is byte-for-byte the old server.
+_API_KEYS: tuple[str, ...] = ()
 
 
 def get_global_state() -> FrontendManager:
     global _GLOBAL_STATE
     assert _GLOBAL_STATE is not None, "Global state is not initialized"
     return _GLOBAL_STATE
+
+
+def set_api_keys(keys: object) -> None:
+    """Record the configured keys (normalized). Called once, before serving."""
+    global _API_KEYS
+    _API_KEYS = auth.normalize_keys(keys)
+
+
+def get_api_keys() -> tuple[str, ...]:
+    return _API_KEYS
 
 
 def _terminate_backend_workers(processes: List[Any]) -> None:
@@ -542,6 +557,54 @@ def install_cors(app: FastAPI, origins_csv: str) -> None:
     )
 
 
+class ApiKeyAuthMiddleware:
+    """401 every request to a protected path that presents no configured key.
+
+    Pure ASGI (no BaseHTTPMiddleware): the decision itself lives in the
+    dependency-free ``auth`` module, which the mirror test imports standalone.
+    Installed inside CORS (a browser preflight carries no credentials and must
+    stay answerable) and outside the request-metrics middleware (a rejected
+    attempt should not consume a ring slot; uvicorn's access log still shows
+    it). With no keys configured this is a pass-through, so the default server
+    behaves exactly as before."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        keys = get_api_keys()
+        if (
+            scope["type"] != "http"
+            or not keys
+            or auth.is_public_path(scope.get("path", ""))
+        ):
+            await self.app(scope, receive, send)
+            return
+        # ASGI delivers header bytes; latin-1 round-trips them exactly, so the
+        # auth module can recover the client's original bytes for comparison.
+        headers = {
+            name.decode("latin-1"): value.decode("latin-1")
+            for name, value in scope.get("headers") or ()
+        }
+        decision = auth.check_auth(headers, keys)
+        if not decision.ok:
+            response = JSONResponse(
+                auth.auth_error_body(decision),
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+def install_api_key_auth(app: FastAPI) -> None:
+    """Mount the API key gate. Must run before ``install_cors`` so CORS stays
+    the outermost middleware (preflight handling); add_middleware puts the most
+    recent entry outermost."""
+    app.add_middleware(ApiKeyAuthMiddleware)
+
+
 async def check_instance(request: Request) -> None:
     expected = request.headers.get("X-BigRabbit-Instance")
     if expected is not None:
@@ -893,6 +956,10 @@ def _serve_and_run_shell(host: str, port: int) -> None:
     # them to loopback. An IPv6 bind host has to be bracketed before it can go into a URL.
     netloc = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     origin = resolve_server_url(f"http://{netloc}").origin
+    # The shell in this process is an ordinary API client: hand it the first configured key,
+    # so `br shell --model ... --api-key ...` authenticates itself (ShellClient falls back
+    # to the environment's key, then the placeholder, when no key was configured).
+    api_keys = get_api_keys()
 
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False))
     thread = threading.Thread(target=server.run, name="bigrabbit-uvicorn", daemon=True)
@@ -903,7 +970,8 @@ def _serve_and_run_shell(host: str, port: int) -> None:
         # /health and echoes the same load progress the desktop app polls for. A ^C during that
         # wait is a stop, not a crash -- exit through the teardown below, not a traceback.
         with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(run_shell(origin, connect_grace=30.0))
+            asyncio.run(run_shell(origin, connect_grace=30.0,
+                                  api_key=api_keys[0] if api_keys else None))
     finally:
         server.should_exit = True
         thread.join(timeout=15)
@@ -945,6 +1013,21 @@ def run_api_server(config: ServerArgs, start_backend: Callable[[], "Any"], run_s
     host = config.server_host
     port = config.server_port
 
+    # API key auth: record the keys, then announce what they do (never the
+    # keys themselves) — or warn once, plainly, that a keyless server on a
+    # non-loopback address is open to anyone who can reach it. Warn, never
+    # refuse: the no-key default keeps every existing deployment working.
+    set_api_keys(config.api_keys)
+    if keys := get_api_keys():
+        logger.info(
+            "API key auth enabled (%d key(s) configured); /v1/* and /generate require a key, "
+            "/health and the metrics endpoints stay open",
+            len(keys),
+        )
+    elif auth.should_warn_open_bind(host, config.api_keys):
+        logger.warning(auth.open_bind_warning(host, port))
+
+    install_api_key_auth(app)
     # Create/validate BIGRABBIT_API_LOG_DIR and start the writer thread up front, so a
     # bad path is reported at boot rather than silently on the first request.
     install_cors(app, config.cors_origins)

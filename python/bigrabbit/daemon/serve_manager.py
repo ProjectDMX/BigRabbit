@@ -27,10 +27,16 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
+from bigrabbit.connection import (
+    ServerConnection,
+    keys_from_serve_args,
+    mask_serve_args,
+    resolve_api_key,
+)
 from bigrabbit.ports import add_serve_address, check_serve_ports
 
 from . import osproc
-from .identity import LaunchIdentity
+from .identity import LaunchIdentity, model_origin
 from .accounting import (
     AccountingOutbox,
     AccountingOutboxError,
@@ -261,6 +267,13 @@ class ServeManager:
         # Set by stop(); cleared by an explicit client start(). Prevents an auto-restart (or a
         # start racing a stop) from resurrecting a serve the user asked to stop.
         self._stop_requested = False
+        # The connection (URL + credential + instance) of the CURRENT child, guarded by
+        # _cond: captured when the serve starts (its own --api-key flags win over the
+        # daemon's environment), persisted with the instance, and restored on re-adoption.
+        # The daemon outlives individual serves, so lifecycle traffic (prepare-stop,
+        # shutdown, switch) must use the credential THIS instance accepted — never a
+        # re-read of the daemon's own environment, which the user may have changed since.
+        self._connection: ServerConnection | None = None
         # Permanent after a successful daemon shutdown transaction. It closes the final
         # stop->uvicorn-exit race so no queued or late request can spawn a new serve that the
         # daemon would then detach. Cleared only when shutdown itself fails and the daemon stays.
@@ -346,6 +359,14 @@ class ServeManager:
         try:
             host = _check_ports(port, args)
             identity = replace(self._launch, host=host)
+            # The credential THIS serve will accept: its own --api-key flags (an explicit
+            # value overrides what the daemon inherited) else the daemon's environment.
+            # Captured now, persisted with the instance, and used for every later lifecycle
+            # operation — the daemon may be reused across model switches and env changes.
+            connection = ServerConnection(
+                url=model_origin(host, port),
+                api_key=resolve_api_key(explicit=keys_from_serve_args(args)),
+            )
             child = (self._spawn_fn or self._default_spawn)(model, port, args)
         finally:
             if child is None:
@@ -359,6 +380,7 @@ class ServeManager:
             self._identity = identity
             self._port = port
             self._args = args
+            self._connection = connection
             self._started_at = self._now()
             self._last_exit = None
             self._adopted = getattr(child, "adopted", False)
@@ -366,7 +388,7 @@ class ServeManager:
             self._starting = False
             self._cond.notify_all()
 
-        self._persist(child, model, port, args)
+        self._persist(child, model, port, args, connection.api_key if connection else None)
         self._maybe_apply_oom(child.pid)
         self._begin_watch(child)
         self._emit(f"serve started (pid={child.pid} model={model} port={port})")
@@ -793,6 +815,14 @@ class ServeManager:
             self._identity = identity
             self._port = state.port
             self._args = list(state.args)
+            # The instance pins its credential: the persisted value (captured when this
+            # serve started — flag > env then) is authoritative for its lifecycle, even
+            # if the daemon's environment changed since. Legacy state without one falls
+            # back to the env tier (the pre-binding behavior).
+            self._connection = ServerConnection(
+                url=model_origin(identity.host, state.port),
+                api_key=resolve_api_key(explicit=[state.api_key] if state.api_key else None),
+            )
             self._started_at = self._now()  # unknown true start; report uptime since adoption
             self._last_exit = None
             self._adopted = True
@@ -848,6 +878,7 @@ class ServeManager:
                 self._child = None
                 self._started_at = None
                 self._stopping = False
+                self._connection = None
                 if was_stopping:
                     info = ExitInfo(info.code, "stopped")
                 self._last_exit = info
@@ -931,6 +962,17 @@ class ServeManager:
         with self._cond:
             return list(self._args)
 
+    def api_key_for(self, port: int) -> str | None:
+        """The credential for the serve listening on ``port`` — the connection captured
+        for the current child. ``None`` when no child matches (probes then send no header,
+        exactly as before): the daemon never answers with one instance's credential for
+        another instance's port."""
+        with self._cond:
+            connection, current_port = self._connection, self._port
+        if connection is not None and current_port == port:
+            return connection.api_key
+        return None
+
     def status(self) -> dict:
         with self._cond:
             child = self._child
@@ -950,7 +992,9 @@ class ServeManager:
                 "pid": child.pid if child is not None else None,
                 "model": self._model,
                 "port": self._port,
-                "args": list(self._args) if running else [],
+                # Masked: launch args may carry --api-key, and this document travels over
+                # /engine/status. The unmasked list stays in serve_args() for spawn-time use.
+                "args": mask_serve_args(self._args) if running else [],
                 "host": identity.host if identity else None,
                 "environment": identity.environment if identity else None,
                 "safetyOverride": identity.safety_override if identity else None,
@@ -961,7 +1005,7 @@ class ServeManager:
 
     # ---- helpers ----
 
-    def _persist(self, child, model: str, port: int, args: list[str]) -> None:
+    def _persist(self, child, model: str, port: int, args: list[str], api_key: str | None = None) -> None:
         from .pidfile import ServeState
 
         self._store.save(
@@ -973,6 +1017,7 @@ class ServeManager:
                 starttime=getattr(child, "starttime", None),
                 log_path=getattr(child, "log_path", None),
                 identity=self._identity,
+                api_key=api_key,
             )
         )
 

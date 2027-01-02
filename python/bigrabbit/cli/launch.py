@@ -16,12 +16,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
+from bigrabbit.connection import API_KEY_ENV, redact_env_value, resolve_api_key
+
 
 DEFAULT_SERVER = "http://127.0.0.1:1919"
 CODEX_PROFILE = "bigrabbit-launch"
 CODEX_PROVIDER_NAME = "BigRabbit"
 CODEX_CATALOG_NAME = "bigrabbit-model.json"
-CODEX_PROVIDER_API_KEY_ENV = "BIGRABBIT_API_KEY"
 # Used when the server reports no context length. Guessing low only costs earlier compaction.
 FALLBACK_CONTEXT_WINDOW = 128_000
 MAX_OUTPUT_TOKENS_CAP = 32_768
@@ -32,6 +33,11 @@ OPENCLAW_PROVIDER_NAME = "BigRabbit"
 HERMES_API_KEY = "bigrabbit-local"
 HERMES_MIN_CONTEXT_LENGTH = 64_000  # Hermes refuses to start below this
 DSH_API_KEY = "bigrabbit"
+# The credential reference DSH's chat provider AND the BigRabbit plugins
+# (Safety/Metrics, via dsh_server.mjs bindServer) read their key from: the
+# resolved key lands in the launch process env under this name; plugin config
+# files reference the name, never the key itself (see prepare_dsh).
+DSH_CHAT_KEY_ENV = "BIGRABBIT_DSH_CHAT_KEY"
 DSH_VERSION = "0.1.5-rc.3"
 DSH_MIN_NODE = (22, 19)  # dsh's floor; its npm package declares no engines gate
 DSH_LAUNCH_SETTINGS_NAME = "bigrabbit-launch.settings.yaml"
@@ -167,7 +173,12 @@ def resolve_server_url(server: str | None) -> ServerURL:
 
 
 def _get_json(url: str) -> object:
-    request = Request(url, headers={"Accept": "application/json"})
+    headers = {"Accept": "application/json"}
+    if (key := resolve_api_key()) is not None:
+        # Discovery (/v1, /v1/models, /v1/stats, /health) must survive a server
+        # started with --api-key: stats and health are open, models is not.
+        headers["Authorization"] = f"Bearer {key}"
+    request = Request(url, headers=headers)
     with urlopen(request, timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
 
@@ -376,7 +387,7 @@ def _codex_profile_text(ctx: LaunchContext, catalog_path: Path) -> str:
         + f"name = {_toml_string(CODEX_PROVIDER_NAME)}\n"
         + f"base_url = {_toml_string(ctx.server.openai_base_url)}\n"
         + 'wire_api = "responses"\n'
-        + f"env_key = {_toml_string(CODEX_PROVIDER_API_KEY_ENV)}\n"
+        + f"env_key = {_toml_string(API_KEY_ENV)}\n"
     )
 
 
@@ -412,7 +423,7 @@ def prepare_codex(ctx: LaunchContext) -> CommandSpec:
     ]
     return CommandSpec(
         argv=argv,
-        env={CODEX_PROVIDER_API_KEY_ENV: "bigrabbit"},
+        env={API_KEY_ENV: resolve_api_key() or "bigrabbit"},
         unset_env=CODEX_CLEAR_ENV,
     )
 
@@ -427,7 +438,7 @@ def prepare_claude(ctx: LaunchContext) -> CommandSpec:
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(_max_output_tokens(ctx)),
             "ANTHROPIC_BASE_URL": ctx.server.origin,
             "ANTHROPIC_API_KEY": "",
-            "ANTHROPIC_AUTH_TOKEN": "bigrabbit",
+            "ANTHROPIC_AUTH_TOKEN": resolve_api_key() or "bigrabbit",
             "ANTHROPIC_MODEL": model_id,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": model_id,
             "ANTHROPIC_DEFAULT_SONNET_MODEL": model_id,
@@ -455,13 +466,19 @@ def _opencode_model_entries(
 
 def _opencode_config(ctx: LaunchContext) -> str:
     model_ids = _ordered_model_ids(ctx)
+    # No apiKey entry when no key is configured: the config stays byte-identical
+    # to what an unauthenticated server expects. With one, the openai-compatible
+    # provider sends it as a Bearer token.
+    provider_options: dict[str, object] = {"baseURL": ctx.server.openai_base_url}
+    if (key := resolve_api_key()) is not None:
+        provider_options["apiKey"] = key
     config = {
         "$schema": "https://opencode.ai/config.json",
         "provider": {
             OPENCODE_PROVIDER: {
                 "npm": "@ai-sdk/openai-compatible",
                 "name": OPENCODE_PROVIDER_NAME,
-                "options": {"baseURL": ctx.server.openai_base_url},
+                "options": provider_options,
                 "models": _opencode_model_entries(
                     model_ids, _context_window(ctx), _max_output_tokens(ctx), ctx.model.input_modalities
                 ),
@@ -611,7 +628,7 @@ def _patch_openclaw_config(
         new_models.append(entry)
 
     provider["baseUrl"] = ctx.server.openai_base_url
-    provider["apiKey"] = "bigrabbit-local"
+    provider["apiKey"] = resolve_api_key() or "bigrabbit-local"
     provider["api"] = "openai-completions"
     provider["models"] = new_models
     providers[OPENCLAW_PROVIDER] = provider
@@ -694,8 +711,9 @@ def prepare_hermes(ctx: LaunchContext) -> CommandSpec:
         model_section["default"] = ctx.model.model_id
         model_section["provider"] = "custom"
         model_section["base_url"] = ctx.server.openai_base_url
-        # A non-empty dummy: BigRabbit is unauthenticated, but some clients reject an empty key.
-        model_section["api_key"] = HERMES_API_KEY
+        # The configured key when the user exported one; else a non-empty dummy:
+        # some clients reject an empty key, and a server without auth ignores it.
+        model_section["api_key"] = resolve_api_key() or HERMES_API_KEY
         # Hermes' name for the window (prompt + generation). Left unset it auto-detects, and a
         # miss lands on a 32k default that trips the floor below.
         window = _context_window(ctx)
@@ -893,8 +911,12 @@ def prepare_dsh(ctx: LaunchContext) -> CommandSpec:
         _write_text_with_backup(settings_path, yaml.safe_dump(config, sort_keys=False))
 
         here = Path(__file__).resolve().parents[1]  # the plugins are installed in bigrabbit/
+        # The plugins (Safety/Metrics) talk to the server directly, beside the
+        # DSH chat provider: they get the SAME connection settings — same base
+        # URL, same instance binding, and the same credential, by environment
+        # reference (the key itself never lands in the patch file on disk).
         local = {"baseURL": ctx.server.openai_base_url, "modelId": ctx.model.model_id,
-                 "instanceId": ctx.model.instance_id}
+                 "instanceId": ctx.model.instance_id, "apiKeyEnv": DSH_CHAT_KEY_ENV}
         patch = [
             {"id": "settings", "config": {"path": str(settings_path)}},
             {"id": "web-search-deepseek", "config": {"apiKeyEnv": "DEEPSEEK_SEARCH_API_KEY"}},
@@ -911,7 +933,7 @@ def prepare_dsh(ctx: LaunchContext) -> CommandSpec:
         argv=argv,
         env={
             "DEEPSEEK_BASE_URL": ctx.server.openai_base_url,
-            "BIGRABBIT_DSH_CHAT_KEY": DSH_API_KEY,
+            DSH_CHAT_KEY_ENV: resolve_api_key() or DSH_API_KEY,
             "DSH_TELEMETRY_DISABLED": "1",
         },
         unset_env=(*CLOUD_PROVIDER_API_KEY_ENV, "DEEPSEEK_API_KEY"),
@@ -985,7 +1007,11 @@ def print_dry_run(ctx: LaunchContext, spec: CommandSpec) -> None:
     if spec.env:
         print("Environment:")
         for key, value in sorted(spec.env.items()):
-            print(f"  {key}={value}")
+            # Redaction is the shared preview contract (bigrabbit.connection):
+            # credential values and credentials embedded in serialized harness
+            # config are masked, so the whole output is safe to share for
+            # troubleshooting.
+            print(f"  {key}={redact_env_value(key, value)}")
     if spec.unset_env:
         print("Unset environment:")
         for key in spec.unset_env:

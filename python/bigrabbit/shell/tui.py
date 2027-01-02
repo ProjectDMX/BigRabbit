@@ -305,13 +305,15 @@ def _shell_sampling() -> Sampling:
     )
 
 
-async def run_shell(origin: str, *, connect_grace: float = 0.0) -> int:
+async def run_shell(origin: str, *, connect_grace: float = 0.0, api_key: str | None = None) -> int:
     """Attach to the BigRabbit server at ``origin`` and run the terminal chat.
 
     ``connect_grace`` is how long to keep retrying a refused connection before giving up --
     left at 0 when attaching to a server the user says is already running, raised when the
-    caller just started one in this process (see ``server/api_server.py``)."""
-    client = ShellClient(origin)
+    caller just started one in this process (see ``server/api_server.py``).
+    ``api_key`` authenticates against a server started with ``--api-key``; None lets the
+    client fall back to the environment's key, then the placeholder."""
+    client = ShellClient(origin, api_key=api_key)
     try:
         return await _run_shell(client, origin, connect_grace=connect_grace)
     finally:

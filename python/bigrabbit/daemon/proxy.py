@@ -22,10 +22,21 @@ import urllib.parse
 from functools import partial
 from typing import Any, Callable
 
+from bigrabbit.connection import resolve_api_key
+
 from .accounting import AccountingPrepareError, PrepareStopUnavailable
 from .identity import model_origin
 
 _SNAKE_RE = re.compile(r"_([a-z0-9])")
+
+
+def _server_api_key() -> str | None:
+    """Env-tier fallback of the shared connection convention (bigrabbit.connection):
+    used only when a ServeProbe has no per-instance credential source wired
+    (single-server use). The daemon's lifecycle path supplies the instance's own
+    credential via ServeProbe(api_key_for=...) — the daemon outlives individual
+    serves, so its environment is not authoritative for any one of them."""
+    return resolve_api_key()
 
 
 def _camel_key(key: str) -> str:
@@ -53,6 +64,7 @@ class ServeProbe:
         now: Callable[[], float] = time.monotonic,
         opener: Callable[[str, float], dict] | None = None,
         prepare_opener: Callable[[str, float], dict] | None = None,
+        api_key_for: Callable[[int], str | None] | None = None,
     ) -> None:
         self._host = host
         self._ttl = ttl_s
@@ -61,6 +73,10 @@ class ServeProbe:
         self._now = now
         self._opener = opener or self._urlopen
         self._prepare_opener = prepare_opener or partial(self._urlopen, method="POST")
+        # Port -> the credential the serve on that port accepted. The daemon wires
+        # this to its per-instance connection (ServeManager.api_key_for); without
+        # it the env tier stands in (legacy single-server behavior).
+        self._api_key_for = api_key_for or (lambda port: _server_api_key())
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
@@ -72,13 +88,20 @@ class ServeProbe:
 
     def fresh_stats(self, port: int) -> dict:
         """Fetch uncached stats for a legacy stop receipt."""
-        return self._fetch(model_origin(self._host(), port) + "/v1/stats")
+        return self._fetch(model_origin(self._host(), port) + "/v1/stats", self._api_key_for(port))
 
     def prepare_stop(self, port: int) -> dict:
         """Quiesce the engine and return its sealed final accounting snapshot."""
         url = model_origin(self._host(), port) + "/v1/admin/prepare-stop"
+        api_key = self._api_key_for(port)
         try:
-            doc = self._prepare_opener(url, self._prepare_timeout)
+            # The instance's credential rides along when it has one; with none the
+            # opener is called exactly as before (no header, same signature).
+            doc = (
+                self._prepare_opener(url, self._prepare_timeout, api_key=api_key)
+                if api_key is not None
+                else self._prepare_opener(url, self._prepare_timeout)
+            )
         except urllib.error.HTTPError as exc:
             if exc.code in (404, 405):
                 raise PrepareStopUnavailable("legacy-engine") from exc
@@ -98,13 +121,17 @@ class ServeProbe:
             hit = self._cache.get(key)
             if hit is not None and (self._now() - hit[0]) < self._ttl:
                 return hit[1]
-            val = self._fetch(origin + path)
+            val = self._fetch(origin + path, self._api_key_for(port))
             self._cache[key] = (self._now(), val)
             return val
 
-    def _fetch(self, url: str) -> dict:
+    def _fetch(self, url: str, api_key: str | None = None) -> dict:
         try:
-            doc = self._opener(url, self._timeout)
+            doc = (
+                self._opener(url, self._timeout, api_key=api_key)
+                if api_key is not None
+                else self._opener(url, self._timeout)
+            )
         except urllib.error.HTTPError as exc:
             return {"reachable": True, "status": "error", "httpStatus": exc.code}
         except (http.client.HTTPException, OSError, ValueError):
@@ -113,8 +140,7 @@ class ServeProbe:
         result["reachable"] = True
         return result
 
-    @staticmethod
-    def _urlopen(url: str, timeout: float, method: str = "GET") -> dict:
+    def _urlopen(self, url: str, timeout: float, method: str = "GET", api_key: str | None = None) -> dict:
         # Keep management traffic local even if the engine only listens on a LAN IP.
         target = urllib.parse.urlsplit(url)
         family, _, _, _, addr = socket.getaddrinfo(target.hostname, target.port, type=socket.SOCK_STREAM)[0]
@@ -122,7 +148,10 @@ class ServeProbe:
         conn = http.client.HTTPConnection(addr[0], target.port, timeout, source_address=(source, 0))
         try:
             body = b"{}" if method == "POST" else None
-            conn.request(method, target.path, body, {"Content-Type": "application/json"})
+            headers = {"Content-Type": "application/json"}
+            if api_key is not None:
+                headers["Authorization"] = f"Bearer {api_key}"
+            conn.request(method, target.path, body, headers)
             with conn.getresponse() as response:
                 if response.status >= 400:
                     raise urllib.error.HTTPError(url, response.status, response.reason, response.headers, None)

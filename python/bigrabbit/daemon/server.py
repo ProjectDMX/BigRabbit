@@ -132,7 +132,10 @@ def main(argv: Sequence[str] | None = None, *, prog: str = "br daemon") -> int:
 
     ring = LogRing(capacity=args.log_capacity)
     store = ServeStateStore(os.path.join(state_dir, "serve.json"))
-    probe = ServeProbe(host=lambda: manager.model_host)
+    # Probes carry the CURRENT instance's credential (captured at its start, persisted
+    # with it): the daemon outlives individual serves, so its own environment is not
+    # authoritative for any one of them.
+    probe = ServeProbe(host=lambda: manager.model_host, api_key_for=lambda port: manager.api_key_for(port))
 
     def tailer_factory(child):
         log_path = getattr(child, "log_path", None)

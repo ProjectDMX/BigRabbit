@@ -6,7 +6,10 @@ released automatically if the daemon dies, so a crashed daemon never wedges its 
 
 ``ServeStateStore`` persists ``{model, port, pid, args, starttime, logPath}`` as JSON on every
 lifecycle change, so a restarted daemon can re-adopt a still-running serve. ``starttime`` +
-``args`` are what make re-adoption PID-reuse-safe and config-exact."""
+``args`` are what make re-adoption PID-reuse-safe and config-exact. The state file may carry
+the instance's API key (``api_key`` — the credential captured when this serve started), so
+it is written 0600; the key never appears in daemon logs or ``/engine/status`` (the manager
+masks ``--api-key`` values in the args it reports)."""
 
 from __future__ import annotations
 
@@ -66,6 +69,11 @@ class ServeState:
     starttime: int | None = None
     log_path: str | None = None
     identity: LaunchIdentity | None = None
+    # The credential THIS instance accepted when it started (its own --api-key
+    # flags, else the daemon's environment then) — pinned for the instance's
+    # whole lifecycle: prepare-stop, shutdown, switch and re-adoption use it
+    # even after the daemon's environment changes. None = no credential.
+    api_key: str | None = None
 
 
 class ServeStateStore:
@@ -79,6 +87,8 @@ class ServeStateStore:
             json.dump(asdict(state), fh)
             fh.flush()
             os.fsync(fh.fileno())
+        # The state may carry the instance credential: owner-only, always.
+        os.chmod(tmp, 0o600)
         os.replace(tmp, self.path)  # atomic swap — never a torn/partial state file
 
     def clear(self) -> None:
@@ -106,6 +116,7 @@ class ServeStateStore:
                 starttime=doc.get("starttime"),
                 log_path=doc.get("log_path"),
                 identity=LaunchIdentity(**doc["identity"]) if doc.get("identity") else None,
+                api_key=doc.get("api_key"),
             )
         except (KeyError, TypeError, ValueError):
             return None
