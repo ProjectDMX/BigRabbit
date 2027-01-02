@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from bigrabbit import __version__
 from bigrabbit.core import SamplingParams
 from bigrabbit.message import (
@@ -45,6 +45,7 @@ from .tool_decisions import ToolDecisions
 from .generation import BACKEND_UNAVAILABLE, unavailable_reason
 from .openai_api import register_openai_routes
 from . import request_ring
+from . import prometheus as prom_metrics
 from .access_log_filter import install_polling_access_log_filter
 from .request_logger import init as init_request_logging, log_request
 from .responses_api import register_responses_routes
@@ -558,6 +559,62 @@ register_accounting_routes(app, get_global_state)
 
 
 app.add_middleware(request_ring.RequestMetricsMiddleware, get_state=get_global_state)
+
+# The keys /metrics accepts. Empty = the server has no API-key auth configured
+# and /metrics is open. The endpoint follows the server's auth configuration:
+# when a key is configured, metrics (operational data) require it, presented
+# the same way as every other protected route (Authorization: Bearer /
+# x-api-key). On this build the configuration surface is the BIGRABBIT_API_KEY
+# environment variable (the connection convention); when --api-key auth lands,
+# run_api_server registers the same tuple via set_metrics_keys() and the gate
+# below picks it up unchanged.
+_METRICS_KEYS: tuple[str, ...] = ()
+
+
+def set_metrics_keys(keys: object) -> None:
+    """Record the configured keys (normalized; comma-separated values split)."""
+    global _METRICS_KEYS
+    items = (keys,) if isinstance(keys, str) else tuple(keys or ())
+    normalized: List[str] = []
+    for item in items:
+        for part in str(item).split(","):
+            part = part.strip()
+            if part and part not in normalized:
+                normalized.append(part)
+    _METRICS_KEYS = tuple(normalized)
+
+
+def get_metrics_keys() -> tuple[str, ...]:
+    """The keys /metrics accepts: the registered tuple, else the environment
+    convention, else empty (open)."""
+    if _METRICS_KEYS:
+        return _METRICS_KEYS
+    return tuple(part.strip() for part in os.environ.get("BIGRABBIT_API_KEY", "").split(",")
+                 if part.strip())
+
+
+@app.get("/metrics")
+async def metrics(request: Request):
+    """Prometheus text exposition (0.0.4) of this process's metrics: the request
+    ring, the stats tracker and the prefix-cache status, rendered for scraping.
+    Follows the API-key configuration (see get_metrics_keys). Scrapes are not
+    generations, so the request-metrics middleware does not record them."""
+    if keys := get_metrics_keys():
+        # ASGI delivers header bytes; latin-1 round-trips them exactly, so the
+        # gate can recover the client's original bytes for comparison.
+        headers = {name.decode("latin-1"): value.decode("latin-1")
+                   for name, value in request.headers.raw}
+        decision = prom_metrics.check_metrics_auth(headers, keys)
+        if not decision.allow:
+            return JSONResponse(
+                {"error": {"message": decision.message, "type": "authentication_error",
+                           "code": decision.code, "param": None}},
+                status_code=401, headers={"WWW-Authenticate": "Bearer"},
+            )
+    return Response(
+        prom_metrics.render(prom_metrics.collect_metrics(get_global_state(), request_ring)),
+        media_type=prom_metrics.CONTENT_TYPE,
+    )
 
 
 class CacheRebuildRequest(BaseModel):

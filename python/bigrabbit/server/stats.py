@@ -39,6 +39,11 @@ class StatsTracker:
                                             "flushes", "flushed_records", "snapshot_exports"), 0)
         self.gdn_replayssm.update(flush_gpu_ms=0.0, export_gpu_ms=0.0)
         self.prefix_cache = None  # scheduler CacheManager.status() as of the latest reply
+        # Memory-relief events (pause / restore / recompute) as the terminal engine
+        # reports counted them per request, cumulative for the process lifetime — the
+        # engine's OOM-relief signal for /metrics. Fed from the same UserReply
+        # .engine_record the request ring summarizes per request; no new collection.
+        self.recovery_events = dict.fromkeys(("paused", "restored", "recompute"), 0)
         self.resources = None  # Engine.resource_status() as of the latest reply
         self.scheduling = None  # the wave policy's counters as of the latest report
         self.cuda_graph = {"enabled": False, "target_decode": 0, "draft": 0, "verify": 0,
@@ -112,6 +117,13 @@ class StatsTracker:
             self.swa_total_tokens = reply.swa_total_tokens
         if getattr(reply, "gpu_mem_bytes", 0) > 0:
             self.vram_bytes = reply.gpu_mem_bytes
+        if (engine_record := getattr(reply, "engine_record", None)) is not None:
+            # The terminal reply carries the request's engine record; its pause/restore/
+            # recompute counts are the memory-relief events (see recovery_events).
+            for key in self.recovery_events:
+                value = engine_record.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    self.recovery_events[key] += value
         if getattr(reply, "finished", False):
             self._inflight.discard(reply.uid)
             self.running_uids.discard(reply.uid)

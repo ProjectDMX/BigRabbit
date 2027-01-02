@@ -450,3 +450,54 @@ Messages 在 `message_stop` 前的 `message_delta` 事件中发送（`message_st
   和 `prefill_claimed_bytes` 分别记录当前占用的总槽位数、各池槽位数和字节数。`prefill_claims` 和 `prefill_returns` 统计借用和归还次数。
 - `prefill_borrowed_bytes` 和 `prefill_borrowed_peak_bytes` 只统计**额外借用**的当前字节数和峰值。
   这部分计入 `components.prefill_activations`，可能改变 `map_count` 和 `unmap_count`。归还后即使仍有映射，其他组件也可以复用这些空闲块。
+
+## `GET /metrics`（Prometheus）
+
+`/v1/stats` 和 `/v1/requests` 已以 JSON 暴露的同一批数据的 Prometheus 文本 exposition 格式（0.0.4）——
+没有新增采集，该端点只是导出。计数器自服务启动起累计，重启即清零；每个样本都带 `model_name` 标签（所服务的模型）。
+指标名使用 `bigrabbit_` 前缀，计数器以 `_total` 结尾。
+
+访问跟随 API key 配置：未配置 key 时端点开放；配置了 key 时，它与其他受保护路由要求同一个 key
+（`Authorization: Bearer <key>` 或 `x-api-key`），否则返回 `401`。指标属于运维数据，一旦配置了 key 就不允许匿名读取。
+
+```bash
+curl http://127.0.0.1:1919/metrics                  # 未配置 key 的服务
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:1919/metrics   # 配置了 key 的服务
+```
+
+抓取不是生成请求：`/metrics` 从不进入请求环，也从不影响它导出的请求计数。
+
+| 指标族 | 类型 | 含义 |
+|---|---|---|
+| `bigrabbit_requests_completed_total` | counter | 启动以来记录的生成请求数。 |
+| `bigrabbit_requests_total{outcome}` | counter | 同一批请求按结果分类：`successful`、`rejected`、`failed`、`cancelled`。 |
+| `bigrabbit_prompt_tokens_total` | counter | 各请求看到的 prompt token 数。 |
+| `bigrabbit_generation_tokens_total` | counter | 各请求生成的 token 数。 |
+| `bigrabbit_prefix_cache_queries_total` | counter | 在前缀缓存中查找的 prompt token 数。 |
+| `bigrabbit_prefix_cache_hits_total` | counter | 前缀缓存已持有的 prompt token 数。 |
+| `bigrabbit_prefix_cache_hit_ratio` | gauge | hits / queries；出现第一个 prompt token 之前不存在。 |
+| `bigrabbit_requests_running` | gauge | 当前正在生成或读取的请求数。 |
+| `bigrabbit_requests_waiting` | gauge | 已准入、等待轮到的请求数。 |
+| `bigrabbit_kv_cache_usage_perc` | gauge | 固定 KV 池占用率（1 = 满）；共享运行时下不存在——该场景请看 `bigrabbit_shared_pool_usage_perc`。 |
+| `bigrabbit_shared_pool_usage_perc` | gauge | 共享 GPU 运行时占用率（used / budget）。 |
+| `bigrabbit_host_kv_used_bytes` / `bigrabbit_host_kv_budget_bytes` | gauge | 主机（CPU 内存）KV 层已用 / 预算。 |
+| `bigrabbit_host_kv_evicted_bytes_total` | counter | 淘汰累计回收的主机 KV 字节数。 |
+| `bigrabbit_engine_pause_events_total` | counter | 引擎为缓解内存压力（OOM 缓解信号）而暂停的请求数。 |
+| `bigrabbit_engine_restore_events_total` | counter | 从主机层恢复的已暂停请求数。 |
+| `bigrabbit_engine_recompute_events_total` | counter | KV 被淘汰后重新计算的请求数。 |
+| `bigrabbit_uptime_seconds` | gauge | 服务就绪以来的秒数。 |
+| `bigrabbit_request_duration_milliseconds` | summary | 请求环最近请求窗口内的端到端耗时：0.5 / 0.95 / 0.99 分位数加观测计数（与 `latency.e2e_ms` 同一窗口，非全时段）。 |
+| `bigrabbit_time_to_first_token_milliseconds` | summary | 同一窗口的首 token 延迟；观察到首个 token 之前不存在。 |
+
+服务端没有的读数（共享运行时没有 KV 页总数、没有主机层、延迟窗口为空）对应指标族不导出样本，
+而不是编造一个零，因此看板应把「族缺失」理解为「未知」而非「零」。Prometheus 抓取配置示例：
+
+```yaml
+scrape_configs:
+  - job_name: bigrabbit
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:1919"]
+    # authorization:
+    #   credentials: <api-key>   # 服务配置了 key 时
+```

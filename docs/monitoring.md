@@ -586,3 +586,62 @@ another prompt is waiting. Each expert pool keeps its execution minimum.
   peak **additional** block reservations. These appear under
   `components.prefill_activations` and can change `map_count` and `unmap_count`.
   Once released, idle blocks are reusable even if they remain mapped.
+
+## `GET /metrics` (Prometheus)
+
+Prometheus text exposition format 0.0.4 of the same numbers `/v1/stats` and
+`/v1/requests` already expose as JSON — nothing new is collected, the endpoint
+is the export. Counters are cumulative since the server started and reset on
+restart; every sample carries a `model_name` label (the served model). Metric
+names use a `bigrabbit_` prefix, counters end in `_total`.
+
+Access follows the API-key configuration: with no key configured the endpoint
+is open; with a key configured it requires the same key as the other protected
+routes (`Authorization: Bearer <key>` or `x-api-key`), answering `401`
+otherwise. Metrics are operational data and are not readable anonymously once
+a key exists.
+
+```bash
+curl http://127.0.0.1:1919/metrics                  # open server
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:1919/metrics   # keyed server
+```
+
+A scrape is not a generation request: `/metrics` never enters the request ring
+and never affects the request counters it exports.
+
+| Family | Type | Meaning |
+|---|---|---|
+| `bigrabbit_requests_completed_total` | counter | Generation requests recorded since start. |
+| `bigrabbit_requests_total{outcome}` | counter | Same requests by outcome: `successful`, `rejected`, `failed`, `cancelled`. |
+| `bigrabbit_prompt_tokens_total` | counter | Prompt tokens seen across requests. |
+| `bigrabbit_generation_tokens_total` | counter | Tokens generated across requests. |
+| `bigrabbit_prefix_cache_queries_total` | counter | Prompt tokens looked up in the prefix cache. |
+| `bigrabbit_prefix_cache_hits_total` | counter | Prompt tokens the prefix cache already held. |
+| `bigrabbit_prefix_cache_hit_ratio` | gauge | hits / queries; absent until the first prompt token. |
+| `bigrabbit_requests_running` | gauge | Requests generating or reading now. |
+| `bigrabbit_requests_waiting` | gauge | Admitted requests waiting for their turn. |
+| `bigrabbit_kv_cache_usage_perc` | gauge | Fixed KV pool occupancy (1 = full); absent for a shared runtime — use `bigrabbit_shared_pool_usage_perc` there. |
+| `bigrabbit_shared_pool_usage_perc` | gauge | Shared GPU runtime occupancy (used / budget). |
+| `bigrabbit_host_kv_used_bytes` / `bigrabbit_host_kv_budget_bytes` | gauge | Host (CPU RAM) KV tier in use / budget. |
+| `bigrabbit_host_kv_evicted_bytes_total` | counter | Cumulative host KV bytes eviction has reclaimed. |
+| `bigrabbit_engine_pause_events_total` | counter | Requests the engine paused to relieve memory pressure (its OOM-relief signal). |
+| `bigrabbit_engine_restore_events_total` | counter | Paused requests restored from the host tier. |
+| `bigrabbit_engine_recompute_events_total` | counter | Requests recomputed after their KV was evicted. |
+| `bigrabbit_uptime_seconds` | gauge | Seconds since the server became ready. |
+| `bigrabbit_request_duration_milliseconds` | summary | Request duration over the ring's recent-request window: quantiles 0.5 / 0.95 / 0.99 plus the observation count (the same window as `latency.e2e_ms`, not all-time). |
+| `bigrabbit_time_to_first_token_milliseconds` | summary | Same window for time to the first token; absent until a token is observed. |
+
+A reading the server does not have (no KV totals for a shared runtime, no host
+tier, an empty latency window) exports no sample for its family rather than a
+fabricated zero, so dashboards should treat an absent family as "unknown", not
+"zero". A Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: bigrabbit
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:1919"]
+    # authorization:
+    #   credentials: <api-key>   # when the server has a key configured
+```
