@@ -76,7 +76,7 @@ br daemon stop
 | `-y`, `--yes` | Accept downloads without prompting. Uses the saved selection or the recommended model on first use. |
 | `--model-dir DIR` | Store Hub downloads in this cache directory. Pass an existing checkpoint to `--model` instead. |
 | `--gpu 0,1` | Use both GPUs in the specified order. One index or GPU UUID selects a single card. |
-| `--context N`, `--kv-dtype auto/bf16/int8` | Override the model's context limit or the automatic KV format. |
+| `--context N`, `--kv-dtype auto/bf16/int8/int4` | Override the model's context limit or the automatic KV format. |
 | `--port N` | Local API port, default 1919. |
 | `--no-open` | Start DSH Web and print the local link without opening a browser. |
 
@@ -205,7 +205,7 @@ Without offloaded experts `aimd` keeps the largest graph batch size within the r
 | `--memory-ratio` | 0.9 | Share of free GPU memory to use for resident weights and caches, measured before loading the model. Total usage can exceed this share because CUDA graphs, workspaces and prompt processing also need memory. |
 | `--runtime-cache-gib` | auto | With automatic offloaded experts, cap the total common GPU cache per worker, including experts, KV, page and token tables, recurrent states/records and drafter history. By default the cache uses the available budget after reserving execution space. With an explicit expert cache, this limits request state beside those experts. |
 | `--page-size` | 1 | KV page size; Flash-Next's attention resolves it to 64 |
-| `--kv-dtype` | auto | KV encoding: `auto` is `int8` where the model's KV pool stores it (Qwen4-35B-A3B, Qwen3.8-Flash-Next and Muse Glimmer 1.5) and the native format otherwise (GLM-5.3: BF16); `bf16`, or `int8` with one BF16 scale per token and KV head |
+| `--kv-dtype` | auto | KV encoding: `auto` is `int8` where the model's KV pool stores it (Qwen4-35B-A3B, Qwen3.8-Flash-Next and Muse Glimmer 1.5) and the native format otherwise (GLM-5.3: BF16); `bf16`, `int8` with one BF16 scale per token and KV head, or `int4` -- the same codec at 4 bits (two codes per byte, per-token-per-head scale), halving KV memory against `int8` and roughly doubling its quantization error (step = max abs value / 7 per head token, round-trip bound step/2). Use `int4` for many concurrent long-context requests on small VRAM; verify output quality on your workload first |
 | `--kv-placement` | auto | Selects `kv-hybrid` for pools that support it with a nonzero host budget, otherwise `gpu`. All three `kv-*` modes require host KV support and a nonzero budget. |
 | `--kv-soft-limit` | 16384 | Preferred GPU KV tokens per active request, rounded up to a page. Applies only when the effective placement is `kv-hybrid`. |
 | `--attention-backend`, `--attn` | auto | Leave on `auto`; Flash-Next uses `qsa_sparse` |

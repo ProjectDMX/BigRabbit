@@ -2,4 +2,4 @@
 (``--dense-quant``). Models declare operators by role; the plan resolved here picks the
 implementation and the weight encoding once, at startup or conversion."""
 
-KV_OPTIONS = ("auto", "bf16", "int8")
+KV_OPTIONS = ("auto", "bf16", "int8", "int4")

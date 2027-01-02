@@ -26,8 +26,9 @@ def _scratch_pieces(rows: int) -> int:
 
 
 def int8_prefill_bytes(model, tokens: int, context: int) -> int:
-    """The peak of a ``tokens`` long prompt piece in ``_extend_int8``: its projections and one
-    layer's restored history. PyTorch keeps more, in whole segments."""
+    """The peak of a ``tokens`` long prompt piece in ``_extend_int8``/``_extend_int4`` (both
+    restore to the compute dtype): its projections and one layer's restored history.
+    PyTorch keeps more, in whole segments."""
     return 8 * model.hidden_size * tokens + 4 * model.num_kv_heads * model.head_dim * context + (108 << 20)
 
 
@@ -134,10 +135,15 @@ class TritonAttentionBackend(BaseAttnBackend):
 
         k_raw = self.kvcache.k_cache(layer_id)
         v_raw = self.kvcache.v_cache(layer_id)
-        kv_heads, head_dim = k_raw.shape[-2], k_raw.shape[-1]
-        assert head_dim == q.shape[-1]
-        k_cache = k_raw.view(-1, kv_heads, head_dim)
-        v_cache = v_raw.view(-1, kv_heads, head_dim)
+        kv_heads, store_dim = k_raw.shape[-2], k_raw.shape[-1]
+        head_dim = q.shape[-1]
+        k_scale, v_scale = self.kvcache.k_scale(layer_id), self.kvcache.v_scale(layer_id)
+        quantized = k_scale is not None
+        # int4 stores two nibbles per byte: the cache's last dimension is head_dim // 2.
+        int4 = quantized and k_raw.dtype == torch.uint8
+        assert store_dim * 2 == head_dim if int4 else store_dim == head_dim
+        k_cache = k_raw.view(-1, kv_heads, store_dim)
+        v_cache = v_raw.view(-1, kv_heads, store_dim)
 
         spec = attn_spec or AttentionSpec()
         indices = metadata.indices
@@ -149,11 +155,9 @@ class TritonAttentionBackend(BaseAttnBackend):
             else None
         )
         scale = spec.sm_scale if spec.sm_scale is not None else q.shape[-1] ** -0.5
-        k_scale, v_scale = self.kvcache.k_scale(layer_id), self.kvcache.v_scale(layer_id)
-        int8 = k_scale is not None
-        if int8:
+        if quantized:
             k_scale, v_scale = k_scale.flatten(0, 1), v_scale.flatten(0, 1)
-        if metadata.is_decode and (int8 or q.dtype in (torch.float16, torch.bfloat16)):
+        if metadata.is_decode and (quantized or q.dtype in (torch.float16, torch.bfloat16)):
             bs = metadata.indptr.numel() - 1
             self._ensure_decode_scratch(metadata, bs, q.shape[1], q.shape[-1])
             assert metadata.attn_logits is not None
@@ -182,8 +186,8 @@ class TritonAttentionBackend(BaseAttnBackend):
                 k_scale=k_scale,
                 v_scale=v_scale,
             )
-        if int8:
-            return self._extend_int8(
+        if quantized:
+            return (self._extend_int4 if int4 else self._extend_int8)(
                 q, k.view(-1, kv_heads, head_dim), v.view(-1, kv_heads, head_dim),
                 (k_cache, v_cache, k_scale, v_scale), indices, metadata, scale, spec)
         if (
@@ -226,12 +230,25 @@ class TritonAttentionBackend(BaseAttnBackend):
         )
 
     def _extend_int8(self, q, k, v, cache, indices, metadata, scale, spec) -> torch.Tensor:
-        """Prefill over int8 KV. Every query head and every block of queries reads the whole
-        history, so it is restored to the compute dtype once per layer, in a buffer of one full
-        context. Requests that fit it together share a pass. The size never varies, so the
-        startup probe of the prefill tile measures what serving takes."""
-        from bigrabbit.kernel.triton.attention import extend_paged_attention
+        """Prefill over int8 KV: restore to the compute dtype, then attend (``_extend_quantized``)."""
         from bigrabbit.kernel.triton.kv_int8 import restore_kv_int8
+
+        return self._extend_quantized(q, k, v, cache, indices, metadata, scale, spec, restore_kv_int8)
+
+    def _extend_int4(self, q, k, v, cache, indices, metadata, scale, spec) -> torch.Tensor:
+        """Prefill over packed int4 KV: the same restore-to-compute-dtype pass as int8,
+        unpacking the nibbles on the way (``kernel.triton.kv_int4.restore_kv_int4``)."""
+        from bigrabbit.kernel.triton.kv_int4 import restore_kv_int4
+
+        return self._extend_quantized(q, k, v, cache, indices, metadata, scale, spec, restore_kv_int4)
+
+    def _extend_quantized(self, q, k, v, cache, indices, metadata, scale, spec, restore) -> torch.Tensor:
+        """Every query head and every block of queries reads the whole history, so it is
+        restored to the compute dtype once per layer, in a buffer of one full context
+        (``restore`` is ``restore_kv_int8`` or ``restore_kv_int4``). Requests that fit it
+        together share a pass. The size never varies, so the startup probe of the prefill
+        tile measures what serving takes."""
+        from bigrabbit.kernel.triton.attention import extend_paged_attention
 
         rows = get_global_ctx().page_table.shape[1]
         history = q.new_empty((2, rows, *k.shape[1:]))
@@ -245,8 +262,8 @@ class TritonAttentionBackend(BaseAttnBackend):
                 last += 1
             indptr = metadata.indptr[first : last + 1] - start
             prefix_lens = metadata.prefix_lens[first:last]
-            restore_kv_int8(*cache, indptr, indices[start:end], prefix_lens,
-                            max(metadata.kv_lens[first:last]), *history, spec.sliding_window)
+            restore(*cache, indptr, indices[start:end], prefix_lens,
+                    max(metadata.kv_lens[first:last]), *history, spec.sliding_window)
             extend_paged_attention(
                 q=q,
                 k_cache=history[0],

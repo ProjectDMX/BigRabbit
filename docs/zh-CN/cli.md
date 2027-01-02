@@ -164,7 +164,7 @@ MTP 和 DFlash2 均已正式支持，无需开启实验功能。由目标模型�
 | `--memory-ratio` | 0.9 | 以加载模型前的可用显存为基数，指定常驻权重和缓存可用的比例。CUDA 图、工作区和预填也需要显存，因此总占用可能超过这个比例。 |
 | `--runtime-cache-gib` | auto | 自动管理卸载专家的缓存时，限制每个工作进程的 GPU 共享缓存总量，包括专家、KV、页表、token 表、循环状态及记录，以及草稿模型的历史。默认在显存预算内预留执行空间，再将余量用于缓存。若已显式指定专家缓存大小，此参数只限制专家缓存以外的请求状态空间。 |
 | `--page-size` | 1 | KV 页大小。Flash-Next 的注意力模块会将其设为 64。 |
-| `--kv-dtype` | auto | KV 编码。模型的 KV 池支持存储 INT8 时（Qwen4-35B-A3B、Qwen3.8-Flash-Next 和 Muse Glimmer 1.5），`auto` 选择 `int8`，否则使用原生格式（GLM-5.3 使用 BF16）。也可指定 `bf16` 或 `int8`，后者为每个 token 的每个 KV 头使用一个 BF16 缩放因子。 |
+| `--kv-dtype` | auto | KV 编码。模型的 KV 池支持存储 INT8 时（Qwen4-35B-A3B、Qwen3.8-Flash-Next 和 Muse Glimmer 1.5），`auto` 选择 `int8`，否则使用原生格式（GLM-5.3 使用 BF16）。也可指定 `bf16`、`int8`（每个 token 的每个 KV 头使用一个 BF16 缩放因子）或 `int4`——同一编解码的 4-bit 版本（每字节打包两个 4-bit 码，缩放因子仍按每 token 每 KV 头一个），KV 显存相对 `int8` 减半，量化误差约翻倍（每头每 token 步长 = 最大绝对值 / 7，往返误差界为步长的一半）。适合小显存上的多并发长上下文请求；建议先在自己的负载上验证输出质量。 |
 | `--kv-placement` | auto | 缓存池支持且主机预算大于零时自动选择 `kv-hybrid`，其余情况选择 `gpu`。显式指定三种 `kv-*` 策略均要求主机 KV 可用。 |
 | `--kv-soft-limit` | 16384 | 每个活跃请求优先保留在 GPU 的 KV token 数，向上取整到页。仅在生效策略为 `kv-hybrid` 时可用。 |
 | `--attention-backend`、`--attn` | auto | 建议保留 `auto`。Flash-Next 使用 `qsa_sparse`。 |

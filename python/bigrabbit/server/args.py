@@ -603,7 +603,10 @@ def parse_args(
             "K/V cache encoding. auto is int8 where the attention pool stores it, else its "
             "native format; int8 stores "
             "K and V as int8 with one BF16 scale per token and KV head (pools that implement "
-            "the codec only); bf16 forces the plain (unquantized) format in the model's dtype."
+            "the codec only); int4 halves that again -- two 4-bit codes per byte with the same "
+            "per-token-per-head BF16 scale -- at roughly twice the quantization error "
+            "(step = max|x|/7 per head-token, bound step/2); bf16 forces the plain "
+            "(unquantized) format in the model's dtype."
         ),
     )
 

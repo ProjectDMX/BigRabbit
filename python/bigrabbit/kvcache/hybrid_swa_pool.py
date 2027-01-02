@@ -26,7 +26,7 @@ class _KVGroupStorage:
     v_buffer: torch.Tensor
     storage_shape: tuple[int, int, int]
     banks: list | None = None  # shared runtime banks of the buffer
-    scales: torch.Tensor | None = None  # [K|V, layer, page, token, head] of an int8 buffer
+    scales: torch.Tensor | None = None  # [K|V, layer, page, token, head] of an int8/int4 buffer
 
     def views(self) -> list[torch.Tensor]:
         """Per-layer views ``[pages, 2, tokens per page, heads, ...]``, for copying whole pages
@@ -42,7 +42,13 @@ class HybridSWAKVCache(BaseKVCachePool):
     """Full-history KV pages and separately reclaimable sliding-window KV pages."""
 
     shared_runtime = True
-    kv_codecs = ("bf16", "int8")
+    kv_codecs = ("bf16", "int8", "int4")
+
+    @staticmethod
+    def _storage_dtype(kv_dtype: str, model_dtype: torch.dtype) -> torch.dtype:
+        """The buffer dtype a ``--kv-dtype`` codec stores in: int8 codes, packed uint8
+        (two int4 nibbles per byte, ``head_dim // 2`` per head row), or the model dtype."""
+        return {"int8": torch.int8, "int4": torch.uint8}.get(kv_dtype, model_dtype)
 
     def __init__(
         self,
@@ -67,7 +73,7 @@ class HybridSWAKVCache(BaseKVCachePool):
         self._num_layers = num_layers
         self._device = device
         self._dtype = dtype
-        self._kv_dtype = torch.int8 if kv_dtype == "int8" else dtype
+        self._kv_dtype = self._storage_dtype(kv_dtype, dtype)
         self._page_size = page_size
         self._window_page_size = window_page_size
         self._region_prefix = region_prefix
@@ -78,16 +84,18 @@ class HybridSWAKVCache(BaseKVCachePool):
 
     @staticmethod
     def _page_banks(spec, tp_size, page_size, dtype) -> list[tuple[int, int]]:
-        """(banks, bytes of one page in each) of K and V, and of their scales in int8."""
+        """(banks, bytes of one page in each) of K and V -- int4 stores ``head_dim // 2``
+        packed uint8 per head row -- and of their scales in BF16 for the int8/int4 codecs."""
         heads = 2 * spec.num_layers * div_even(spec.num_kv_heads, tp_size, allow_replicate=True)
-        banks = [(1, heads * page_size * spec.head_dim * dtype.itemsize)]
-        if dtype == torch.int8:
+        dim = spec.head_dim // 2 if dtype == torch.uint8 else spec.head_dim
+        banks = [(1, heads * page_size * dim * dtype.itemsize)]
+        if dtype in (torch.int8, torch.uint8):
             banks.append((1, heads * page_size * SCALE_DTYPE.itemsize))
         return banks
 
     @classmethod
     def _group_banks(cls, config, name):
-        dtype = torch.int8 if getattr(config, "kv_dtype", "bf16") == "int8" else config.dtype
+        dtype = cls._storage_dtype(getattr(config, "kv_dtype", "bf16"), config.dtype)
         return [bank for spec in config.model_config.kv_cache_group_specs() if spec.name == name
                 for bank in cls._page_banks(spec, config.tp_info.size, config.page_size, dtype)]
 
@@ -150,7 +158,8 @@ class HybridSWAKVCache(BaseKVCachePool):
         runtime=None,
     ) -> _KVGroupStorage:
         local_kv_heads = div_even(spec.num_kv_heads, tp_size, allow_replicate=True)
-        shape = (2, spec.num_layers, outer_size, inner_size, local_kv_heads, spec.head_dim)
+        dim = spec.head_dim // 2 if dtype == torch.uint8 else spec.head_dim
+        shape = (2, spec.num_layers, outer_size, inner_size, local_kv_heads, dim)
         banks = []
 
         def allocate(name, shape, dtype):
@@ -167,9 +176,9 @@ class HybridSWAKVCache(BaseKVCachePool):
             buffer=buffer,
             k_buffer=buffer[0],
             v_buffer=buffer[1],
-            storage_shape=(outer_size * inner_size, local_kv_heads, spec.head_dim),
+            storage_shape=(outer_size * inner_size, local_kv_heads, dim),
             scales=(allocate(f"{spec.name}_scale", shape[:-1], SCALE_DTYPE)
-                    if dtype == torch.int8 else None),
+                    if dtype in (torch.int8, torch.uint8) else None),
             banks=banks,
         )
 
@@ -362,7 +371,6 @@ class HybridSWAKVCache(BaseKVCachePool):
         layer_id: int,
     ) -> None:
         from bigrabbit.kernel import store_cache
-        from bigrabbit.kernel.triton.kv_int8 import store_kv_int8
 
         ref = self.layers_mapping[layer_id]
         storage = self._storages[ref.group]
@@ -374,7 +382,14 @@ class HybridSWAKVCache(BaseKVCachePool):
         if storage.scales is None:
             return store_cache(k_cache=k_cache, v_cache=v_cache, indices=indices, k=k, v=v)
         k_scale, v_scale = storage.scales[:, ref.index].flatten(1, 2)
-        store_kv_int8(k, v, indices, k_cache, v_cache, k_scale, v_scale)
+        if storage.buffer.dtype == torch.int8:
+            from bigrabbit.kernel.triton.kv_int8 import store_kv_int8
+
+            store_kv_int8(k, v, indices, k_cache, v_cache, k_scale, v_scale)
+        else:
+            from bigrabbit.kernel.triton.kv_int4 import store_kv_int4
+
+            store_kv_int4(k, v, indices, k_cache, v_cache, k_scale, v_scale)
 
     @property
     def full_num_tokens(self) -> int:

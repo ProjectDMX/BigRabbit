@@ -104,7 +104,7 @@ class EngineConfig:
     embedding_placement: str | None = None
     # Model-declared large lookup tables (PLE): pinned host memory, or read per batch from disk.
     host_table_backend: str = "pinned"
-    # K/V cache encoding (--kv-dtype): auto|bf16|int8, resolved against the pool family's
+    # K/V cache encoding (--kv-dtype): auto|bf16|int8|int4, resolved against the pool family's
     # codecs (bigrabbit.quant.kv); auto is int8 where the pool stores it, else native.
     kv_dtype: str = "auto"
     kv_placement: str = "auto"

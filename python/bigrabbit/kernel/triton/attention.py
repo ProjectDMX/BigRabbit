@@ -217,6 +217,7 @@ def _decode_grouped_stage1_kernel(
     USE_PAGE_TABLE: tl.constexpr,
     HAS_SLOT_MAPPING: tl.constexpr,
     INT8: tl.constexpr,
+    INT4: tl.constexpr,
 ):
     batch_id = tl.program_id(0)
     head_block_id = tl.program_id(1)
@@ -267,7 +268,7 @@ def _decode_grouped_stage1_kernel(
 
     if split_end > split_start:
         q = tl.load(q_ptr + q_offsets, mask=mask_h[:, None] & mask_d[None, :], other=0.0)
-        if not INT8:
+        if not INT8 and not INT4:
             q = q.to(k_ptr.dtype.element_ty)
 
         for rel_start in tl.range(split_start, split_end, BLOCK_N):
@@ -290,25 +291,48 @@ def _decode_grouped_stage1_kernel(
                 )
 
             slots = slots.to(tl.int64)
-            k = tl.load(
-                k_ptr + slots[None, :] * stride_ks + k_base_offsets,
-                mask=mask_n[None, :] & mask_d[:, None],
-                other=0.0,
-            )
-            if INT8:
+            if INT4:
+                # Packed uint8 cache [slots, heads, D // 2]: low nibble = even dim, high = odd.
+                packed_k = tl.load(
+                    k_ptr + slots[None, :] * stride_ks + kv_head * stride_kh + offs_d[:, None] // 2,
+                    mask=mask_n[None, :] & mask_d[:, None],
+                    other=0,
+                ).to(tl.int32)
+                nib = tl.where(offs_d[:, None] % 2 == 0, packed_k & 0xF, (packed_k >> 4) & 0xF)
+                nib = tl.where(nib > 7, nib - 16, nib)
                 k_scale = tl.load(k_scale_ptr + slots * stride_scale + kv_head, mask=mask_n, other=0.0)
-                k = (k.to(tl.float32) * k_scale.to(tl.float32)[None, :]).to(q.dtype)
+                k = (nib.to(tl.float32) * k_scale.to(tl.float32)[None, :]).to(q.dtype)
+            else:
+                k = tl.load(
+                    k_ptr + slots[None, :] * stride_ks + k_base_offsets,
+                    mask=mask_n[None, :] & mask_d[:, None],
+                    other=0.0,
+                )
+                if INT8:
+                    k_scale = tl.load(k_scale_ptr + slots * stride_scale + kv_head, mask=mask_n, other=0.0)
+                    k = (k.to(tl.float32) * k_scale.to(tl.float32)[None, :]).to(q.dtype)
             scores = tl.dot(q, k) * sm_scale
             scores = tl.where(mask_h[:, None] & mask_n[None, :], scores, -float("inf"))
 
-            v = tl.load(
-                v_ptr + slots[:, None] * stride_vs + v_base_offsets,
-                mask=mask_n[:, None] & mask_dv[None, :],
-                other=0.0,
-            )
-            if INT8:
+            if INT4:
+                packed_v = tl.load(
+                    v_ptr + slots[:, None] * stride_vs + kv_head * stride_vh + offs_dv[None, :] // 2,
+                    mask=mask_n[:, None] & mask_dv[None, :],
+                    other=0,
+                ).to(tl.int32)
+                nib = tl.where(offs_dv[None, :] % 2 == 0, packed_v & 0xF, (packed_v >> 4) & 0xF)
+                nib = tl.where(nib > 7, nib - 16, nib)
                 v_scale = tl.load(v_scale_ptr + slots * stride_scale + kv_head, mask=mask_n, other=0.0)
-                v = (v.to(tl.float32) * v_scale.to(tl.float32)[:, None]).to(q.dtype)
+                v = (nib.to(tl.float32) * v_scale.to(tl.float32)[:, None]).to(q.dtype)
+            else:
+                v = tl.load(
+                    v_ptr + slots[:, None] * stride_vs + v_base_offsets,
+                    mask=mask_n[:, None] & mask_dv[None, :],
+                    other=0.0,
+                )
+                if INT8:
+                    v_scale = tl.load(v_scale_ptr + slots * stride_scale + kv_head, mask=mask_n, other=0.0)
+                    v = (v.to(tl.float32) * v_scale.to(tl.float32)[:, None]).to(q.dtype)
 
             m_new = tl.maximum(tl.max(scores, axis=1), m_i)
             alpha = tl.exp(m_i - m_new)
@@ -436,7 +460,8 @@ def decode_paged_attention(
     v_scale: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """SGLang-style split-k grouped decode attention for one query per request. With scales
-    ``[slots, kv heads]`` the cache is int8 (``quant.kv``)."""
+    ``[slots, kv heads]`` the cache is int8, or -- uint8 codes -- packed int4 with two
+    nibbles per byte (``quant.kv``); both dequantize inline."""
 
     assert q.is_cuda and k_cache.is_cuda and v_cache.is_cuda
     assert q.dim() == 3 and k_cache.dim() == 3 and v_cache.dim() == 3
@@ -444,7 +469,12 @@ def decode_paged_attention(
     num_kv_heads = k_cache.shape[1]
     assert batch == indptr.numel() - 1
     assert v_cache.shape[1] == num_kv_heads
-    assert k_cache.shape[-1] == head_dim and v_cache.shape[-1] == head_dim
+    int8 = k_scale is not None
+    int4 = int8 and k_cache.dtype == torch.uint8
+    if int4:
+        assert k_cache.shape[-1] * 2 == head_dim and v_cache.shape[-1] * 2 == head_dim
+    else:
+        assert k_cache.shape[-1] == head_dim and v_cache.shape[-1] == head_dim
     assert num_q_heads % num_kv_heads == 0
     assert attn_logits.shape[0] >= batch
     assert attn_logits.shape[1] >= num_q_heads
@@ -458,7 +488,6 @@ def decode_paged_attention(
         assert sinks.dim() == 1
         assert sinks.numel() >= num_q_heads
         sinks = sinks.contiguous()
-    int8 = k_scale is not None
     use_page_table = page_table is not None
     assert use_page_table == (table_idx is not None)
     if slot_mapping is not None:
@@ -528,6 +557,7 @@ def decode_paged_attention(
         USE_PAGE_TABLE=use_page_table,
         HAS_SLOT_MAPPING=slot_mapping is not None,
         INT8=int8,
+        INT4=int4,
         num_warps=4,
         num_stages=2,
     )

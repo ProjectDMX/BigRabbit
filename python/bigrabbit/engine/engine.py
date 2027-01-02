@@ -1217,7 +1217,9 @@ class Engine:
             runtime = self._capacity(config, context=min(self._asked_extend, context)).minimum(1)
         ffn, tile = self.model.feed_forwards(model), min(self._asked_extend if whole else 1, context)
         prefill = ffn.prefill_bytes(tile)
-        if config.kv_dtype == "int8":
+        if config.kv_dtype in ("int8", "int4"):
+            # Both quantized prefills restore the history to the compute dtype first
+            # (int8 or packed int4 -> bf16), so the peak is the same.
             from bigrabbit.attention.triton import int8_prefill_bytes
 
             prefill = max(prefill, int8_prefill_bytes(model, tile, context))
