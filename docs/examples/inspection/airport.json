@@ -1,0 +1,117 @@
+{
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "layer": 15,
+  "page_tokens": 16,
+  "en": [
+    {
+      "completion": {
+        "prompt": "The first train leaves at nine each morning and reaches the airport thirty minutes later. The last train leaves at six each evening and reaches the airport thirty minutes later. The first train leaves at",
+        "model": "local",
+        "max_tokens": 1,
+        "temperature": 0
+      },
+      "next": " nine",
+      "attention": {
+        "0": 0.6598799675703049,
+        "1": 0.22542300075292587,
+        "2": 0.11469697207212448
+      },
+      "channel_0": 0.427734375,
+      "candidates": [
+        {
+          "text": " nine",
+          "token_id": 11292,
+          "logprob": -1.029590129852295
+        },
+        {
+          "text": " six",
+          "token_id": 4590,
+          "logprob": -1.404590129852295
+        }
+      ]
+    },
+    {
+      "completion": {
+        "prompt": "The first train leaves at nine each morning and reaches the airport thirty minutes later. The last train leaves at six each evening and reaches the airport thirty minutes later. The last train leaves at",
+        "model": "local",
+        "max_tokens": 1,
+        "temperature": 0
+      },
+      "next": " six",
+      "attention": {
+        "0": 0.3239333853125572,
+        "1": 0.5345314145088196,
+        "2": 0.14153516292572021
+      },
+      "channel_0": 0.3671875,
+      "candidates": [
+        {
+          "text": " nine",
+          "token_id": 11292,
+          "logprob": -3.232595920562744
+        },
+        {
+          "text": " six",
+          "token_id": 4590,
+          "logprob": -0.3575960397720337
+        }
+      ]
+    }
+  ],
+  "zh-CN": [
+    {
+      "completion": {
+        "prompt": "每天首班车在上午9点发车，直达机场，全程半小时。\n每天末班车在下午6点发车，直达机场，全程半小时。\n首班车的发车时间是",
+        "model": "local",
+        "max_tokens": 1,
+        "temperature": 0
+      },
+      "next": "上午",
+      "attention": {
+        "0": 0.564380556344986,
+        "1": 0.33591393008828163,
+        "2": 0.09970549866557121
+      },
+      "channel_0": 0.28125,
+      "candidates": [
+        {
+          "text": "上午",
+          "token_id": 101642,
+          "logprob": -0.5177546739578247
+        },
+        {
+          "text": "下午",
+          "token_id": 99937,
+          "logprob": -4.830254554748535
+        }
+      ]
+    },
+    {
+      "completion": {
+        "prompt": "每天首班车在上午9点发车，直达机场，全程半小时。\n每天末班车在下午6点发车，直达机场，全程半小时。\n末班车的发车时间是",
+        "model": "local",
+        "max_tokens": 1,
+        "temperature": 0
+      },
+      "next": "下午",
+      "attention": {
+        "0": 0.28332141414284706,
+        "1": 0.601456917822361,
+        "2": 0.11522180214524269
+      },
+      "channel_0": 0.12109375,
+      "candidates": [
+        {
+          "text": "上午",
+          "token_id": 101642,
+          "logprob": -3.6053824424743652
+        },
+        {
+          "text": "下午",
+          "token_id": 99937,
+          "logprob": -0.9178823232650757
+        }
+      ]
+    }
+  ]
+}

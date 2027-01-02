@@ -45,8 +45,10 @@ Linux x86-64 · NVIDIA Ampere or newer · CUDA 13 · [Memory guide](docs/gguf-me
 
 You trust your personal AI agent to manage your digital life. **So don't run it as a black box or closed API.**
 
-BigRabbit lets you monitor your agent’s internal reasoning in real time and gives you the final say on any action it flags.
- 
+See what your agent pays attention to as it works. When BigRabbit flags an action, DSH asks you before it runs.
+
+**[Explore Model Inspection →](docs/model-inspection.md)**
+
 ### Safety First
 
 A model can show signs of doubt and still fall for a prompt injection or jailbreak. BigRabbit uses these internal signals to detect and prevent unsafe actions. [SafeServe ↗](https://arxiv.org/abs/2612.25579)

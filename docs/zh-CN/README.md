@@ -11,6 +11,7 @@
 | 启动服务并发送第一个请求 | [快速开始](quickstart.md) |
 | 选择模型、估算内存和显存需求，或处理图片 | [支持的模型](models.md) · [GGUF 硬件需求](gguf-memory.md) |
 | 在本地生成视频 | [样片、性能与运行命令](video.md) |
+| 看模型在回答时关注了哪段话 | [模型内部观测](model-inspection.md) |
 | 读取隐藏状态、注意力和 logits | [DMI 使用指南](dmi.md) · [打分与插件](logit-readouts.md) |
 | 让编程助手开发自定义模型观测 | [DMI 扩展规范（英文）](../dmi-extensions.md) · [探针与监听器](../examples/inspection/) · [HTTP 插件](../examples/topk/) |
 | 配置探针、安全策略和工具调用审批 | [Safety](safety.md) |

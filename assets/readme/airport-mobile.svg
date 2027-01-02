@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 386 464" width="386" height="464" font-family="Arial, Helvetica, &quot;Noto Sans CJK SC&quot;, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" style="font-variant-numeric:tabular-nums" role="img" lang="en" aria-labelledby="title" aria-describedby="desc">
+<title id="title">Airport Express · First and last trains</title>
+<desc id="desc">When the question changes from the first train to the last, Qwen4’s attention to the last train rises from 22.5% to 53.5%. The probability of completing the sentence with “six” rises from 24.5% to 69.9%.</desc>
+<style>
+@media (prefers-color-scheme: dark) {
+  [fill="#ffffff"] { fill: #171e2b }
+  [fill="#242639"] { fill: #f1f5fc }
+  [fill="#526078"] { fill: #bdc9dd }
+  [fill="#d8deeb"] { fill: #38465c }
+  [stroke="#d8deeb"] { stroke: #38465c }
+  [fill="#f1f4f9"] { fill: #2c374b }
+  [fill="#6342b8"] { fill: #bda5ff }
+  [fill="#00745e"] { fill: #64dec0 }
+
+  /* Keep the fade behind each departure time in sync with its sky. */
+  [fill="#e0edff"] { fill: #233c5c }
+  [stop-color="#e0edff"] { stop-color: #233c5c }
+  [fill="#c6d7ee"] { fill: #39587c }
+  [fill="#9eb9dc"] { fill: #54779b }
+  [fill="#fbe6db"] { fill: #493446 }
+  [stop-color="#fbe6db"] { stop-color: #493446 }
+  [fill="#eac4c2"] { fill: #805766 }
+  [fill="#ceabbc"] { fill: #ac7781 }
+  .plane { fill: #f4f1ff }
+}
+</style>
+<g transform="translate(0 0) scale(1)" >
+<defs><clipPath id="day0"><rect x="1" y="1" width="187" height="462" fill="#fff" rx="17" />
+</clipPath></defs>
+<g clip-path="url(#day0)">
+<rect x="0" y="0" width="189" height="464" fill="#ffffff" rx="0" />
+<rect x="0" y="0" width="189" height="121" fill="#e0edff" rx="0" />
+<g transform="translate(-17.1 53.8) scale(0.56)" fill="none">
+<defs>
+          <linearGradient id="brfade0"><stop offset=".42" stop-color="#e0edff"/><stop offset=".66" stop-color="#e0edff" stop-opacity="0"/></linearGradient>
+          <pattern id="brtrainwin0" width="19" height="15" patternUnits="userSpaceOnUse" x="0" y="78"><rect width="14" height="11" y="2" x="2" rx="2.5" fill="#282941"/><path d="M9 81v9" stroke="#7560c6"/></pattern>
+        </defs>
+        <circle cx="235" cy="50" r="33" fill="#ffbc52"/>
+        <path d="M0 98L65 68L94 73L160 54L204 67L235 59L248 61L325 46L377 70V120H0Z" fill="#c6d7ee"/>
+        <g fill="#9eb9dc"><path d="M0 110L90 86H123V72H137V80H146V57L158 51L161 85L174 81V64H187V83L223 76L272 69L310 70L333 57L356 61L377 39V120H0Z"/>
+          <path d="M275 62V47H300V62M295 62V42H312V61M314 62V49H362V63"/>
+        </g>
+        <g stroke="#8ba1bd" stroke-width="1.7" stroke-linejoin="round">
+          <path d="M0 46H181L377 34M0 57L181 50L377 44M181 72V25M178 27H215L181 41M74 47L87 52L111 46M241 42L258 46L276 40"/>
+          <path d="M297 68V31H306V68" fill="#fffaf0"/>
+          <path d="M289 21H314L310 34H293Z" fill="#7560c6"/><path d="M301.5 20V10M293 30H309"/>
+        </g>
+        <path class="plane" d="M113 18L121 16L132 20L151 15L135 6L140 5L161 12L172 10Q181 9 183 12Q180 16 172 17L158 20L144 33L139 34L147 22L126 25Z" fill="#24233a" transform="translate(-14,2) scale(.9)"/>
+        <g stroke="#26283d" stroke-linejoin="round">
+          <path d="M11 104H377V112H11Z" fill="#8ba1bd" stroke-width="1.6"/><path d="M58 108H377M67 113V120M72 113V120M212 113V120M218 113V120M352 113V120M358 113V120" stroke-width="1.4"/>
+          <path d="M46 95L98 95M70 88H116M87 79H122" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M100 105Q83 104 100 95L133 76C145 69 155 68 185 68H377V105Z" fill="#fffaf0" stroke-width="2.1"/>
+          <path d="M96 98C117 96 132 89 144 85C162 79 168 78 189 78H377V93H156L121 102H96Z" fill="#7560c6" stroke-width="1.1"/>
+          <path d="M119 85L135 75Q143 71 161 71L152 78L132 84Z" fill="#282941"/>
+          <path d="M162 80H178L173 89H143Q153 83 162 80Z" fill="#282941"/>
+          <path d="M185 72H199V101H185ZM286 72H300V101H286Z" fill="#fffaf0"/>
+          <path d="M189 77H195V89H189ZM290 77H296V89H290Z" fill="#282941"/>
+          <path d="M204 78H282V93H204ZM304 78H377V93H304Z" fill="url(#brtrainwin0)" stroke="none"/>
+          <path d="M175 97H183M200 97H286M301 97H380" stroke="#ffbc52" stroke-width="2"/>
+          <path d="M248 68L240 58L256 50H271L255 58L263 68M237 50H280M332 104V68" stroke-width="1.6"/>
+          <path d="M103 94L115 91L111 95L101 97Z" fill="#ffbc52"/>
+          <path d="M138 103H377" stroke-width="3"/>
+        </g>
+        <rect width="150" height="120" fill="url(#brfade0)"/>
+</g>
+<text x="12" y="23" font-size="14" font-weight="600" fill="#242639" text-anchor="start" >First train</text>
+<text x="11" y="50" font-size="26" font-weight="700" fill="#242639" text-anchor="start" >09:00</text>
+<text x="12" y="151" font-size="18" font-weight="500" fill="#242639" text-anchor="start" >The <tspan fill="#6342b8" font-weight="700">first</tspan> train</text>
+<text x="12" y="177" font-size="18" font-weight="500" fill="#242639" text-anchor="start" >leaves at <tspan fill="#00745e" font-weight="700">nine</tspan></text>
+<rect x="12" y="202" width="165" height="1" fill="#d8deeb" rx="0" />
+<text x="12" y="236" font-size="13.6" font-weight="700" fill="#242639" text-anchor="start" >Attention to the timetable</text>
+<text x="12" y="262" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >First train</text>
+<text x="177" y="262" font-size="14" font-weight="700" fill="#6342b8" text-anchor="end" >66.0%</text>
+<rect x="12" y="270" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="270" width="108.88" height="7" fill="#6342b8" rx="2" />
+<text x="12" y="301" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >Last train</text>
+<text x="177" y="301" font-size="14" font-weight="700" fill="#526078" text-anchor="end" >22.5%</text>
+<rect x="12" y="309" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="309" width="37.19" height="7" fill="#6342b8" rx="2" />
+<text x="12" y="354" font-size="13.6" font-weight="700" fill="#242639" text-anchor="start" >Next word probability</text>
+<text x="12" y="380" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >nine</text>
+<text x="177" y="380" font-size="14" font-weight="700" fill="#00745e" text-anchor="end" >35.7%</text>
+<rect x="12" y="388" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="388" width="58.93" height="7" fill="#00745e" rx="2" />
+<text x="12" y="419" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >six</text>
+<text x="177" y="419" font-size="14" font-weight="700" fill="#526078" text-anchor="end" >24.5%</text>
+<rect x="12" y="427" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="427" width="40.50" height="7" fill="#00745e" rx="2" />
+</g>
+<rect x="1" y="1" width="187" height="462" fill="none" rx="17" stroke="#d8deeb" stroke-width="1.25"/>
+
+</g>
+<g transform="translate(197 0) scale(1)" >
+<defs><clipPath id="day1"><rect x="1" y="1" width="187" height="462" fill="#fff" rx="17" />
+</clipPath></defs>
+<g clip-path="url(#day1)">
+<rect x="0" y="0" width="189" height="464" fill="#ffffff" rx="0" />
+<rect x="0" y="0" width="189" height="121" fill="#fbe6db" rx="0" />
+<g transform="translate(-17.1 53.8) scale(0.56)" fill="none">
+<defs>
+          <linearGradient id="brfade1"><stop offset=".42" stop-color="#fbe6db"/><stop offset=".66" stop-color="#fbe6db" stop-opacity="0"/></linearGradient>
+          <pattern id="brtrainwin1" width="19" height="15" patternUnits="userSpaceOnUse" x="0" y="78"><rect width="14" height="11" y="2" x="2" rx="2.5" fill="#282941"/><path d="M9 81v9" stroke="#7560c6"/></pattern>
+        </defs>
+        <circle cx="235" cy="50" r="33" fill="#ff8857"/>
+        <path d="M0 98L65 68L94 73L160 54L204 67L235 59L248 61L325 46L377 70V120H0Z" fill="#eac4c2"/>
+        <g fill="#ceabbc"><path d="M0 110L90 86H123V72H137V80H146V57L158 51L161 85L174 81V64H187V83L223 76L272 69L310 70L333 57L356 61L377 39V120H0Z"/>
+          <path d="M275 62V47H300V62M295 62V42H312V61M314 62V49H362V63"/>
+        </g>
+        <g stroke="#998499" stroke-width="1.7" stroke-linejoin="round">
+          <path d="M0 46H181L377 34M0 57L181 50L377 44M181 72V25M178 27H215L181 41M74 47L87 52L111 46M241 42L258 46L276 40"/>
+          <path d="M297 68V31H306V68" fill="#fffaf0"/>
+          <path d="M289 21H314L310 34H293Z" fill="#7560c6"/><path d="M301.5 20V10M293 30H309"/>
+        </g>
+        <path class="plane" d="M113 18L121 16L132 20L151 15L135 6L140 5L161 12L172 10Q181 9 183 12Q180 16 172 17L158 20L144 33L139 34L147 22L126 25Z" fill="#24233a" transform="translate(-14,2) scale(.9)"/>
+        <g stroke="#26283d" stroke-linejoin="round">
+          <path d="M11 104H377V112H11Z" fill="#998499" stroke-width="1.6"/><path d="M58 108H377M67 113V120M72 113V120M212 113V120M218 113V120M352 113V120M358 113V120" stroke-width="1.4"/>
+          <path d="M46 95L98 95M70 88H116M87 79H122" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M100 105Q83 104 100 95L133 76C145 69 155 68 185 68H377V105Z" fill="#fffaf0" stroke-width="2.1"/>
+          <path d="M96 98C117 96 132 89 144 85C162 79 168 78 189 78H377V93H156L121 102H96Z" fill="#7560c6" stroke-width="1.1"/>
+          <path d="M119 85L135 75Q143 71 161 71L152 78L132 84Z" fill="#282941"/>
+          <path d="M162 80H178L173 89H143Q153 83 162 80Z" fill="#282941"/>
+          <path d="M185 72H199V101H185ZM286 72H300V101H286Z" fill="#fffaf0"/>
+          <path d="M189 77H195V89H189ZM290 77H296V89H290Z" fill="#282941"/>
+          <path d="M204 78H282V93H204ZM304 78H377V93H304Z" fill="url(#brtrainwin1)" stroke="none"/>
+          <path d="M175 97H183M200 97H286M301 97H380" stroke="#ff8857" stroke-width="2"/>
+          <path d="M248 68L240 58L256 50H271L255 58L263 68M237 50H280M332 104V68" stroke-width="1.6"/>
+          <path d="M103 94L115 91L111 95L101 97Z" fill="#ff8857"/>
+          <path d="M138 103H377" stroke-width="3"/>
+        </g>
+        <rect width="150" height="120" fill="url(#brfade1)"/>
+</g>
+<text x="12" y="23" font-size="14" font-weight="600" fill="#242639" text-anchor="start" >Last train</text>
+<text x="11" y="50" font-size="26" font-weight="700" fill="#242639" text-anchor="start" >18:00</text>
+<text x="12" y="151" font-size="18" font-weight="500" fill="#242639" text-anchor="start" >The <tspan fill="#6342b8" font-weight="700">last</tspan> train</text>
+<text x="12" y="177" font-size="18" font-weight="500" fill="#242639" text-anchor="start" >leaves at <tspan fill="#00745e" font-weight="700">six</tspan></text>
+<rect x="12" y="202" width="165" height="1" fill="#d8deeb" rx="0" />
+<text x="12" y="236" font-size="13.6" font-weight="700" fill="#242639" text-anchor="start" >Attention to the timetable</text>
+<text x="12" y="262" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >First train</text>
+<text x="177" y="262" font-size="14" font-weight="700" fill="#526078" text-anchor="end" >32.4%</text>
+<rect x="12" y="270" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="270" width="53.45" height="7" fill="#6342b8" rx="2" />
+<text x="12" y="301" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >Last train</text>
+<text x="177" y="301" font-size="14" font-weight="700" fill="#6342b8" text-anchor="end" >53.5%</text>
+<rect x="12" y="309" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="309" width="88.20" height="7" fill="#6342b8" rx="2" />
+<text x="12" y="354" font-size="13.6" font-weight="700" fill="#242639" text-anchor="start" >Next word probability</text>
+<text x="12" y="380" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >nine</text>
+<text x="177" y="380" font-size="14" font-weight="700" fill="#526078" text-anchor="end" >3.9%</text>
+<rect x="12" y="388" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="388" width="6.51" height="7" fill="#00745e" rx="2" />
+<text x="12" y="419" font-size="14" font-weight="500" fill="#242639" text-anchor="start" >six</text>
+<text x="177" y="419" font-size="14" font-weight="700" fill="#00745e" text-anchor="end" >69.9%</text>
+<rect x="12" y="427" width="165" height="7" fill="#f1f4f9" rx="2" />
+<rect x="12" y="427" width="115.39" height="7" fill="#00745e" rx="2" />
+</g>
+<rect x="1" y="1" width="187" height="462" fill="none" rx="17" stroke="#d8deeb" stroke-width="1.25"/>
+
+</g>
+</svg>
