@@ -17,6 +17,7 @@ br <command> [args]
 | `br daemon` | 用轻量级守护程序维持 `br serve` 进程运行 |
 | `br launch` | 配置并启动编程智能体，让它连接指定服务器 |
 | `br checkpoint` | 将 Hugging Face 检查点转换为可快速加载的 BRW 格式 |
+| [`br doctor`](#br-doctor) | 只读环境自检：GPU、依赖、磁盘、端口、模型文件 |
 | `br bench bw` | 测量并比较 CPU 内存带宽和 PCIe 带宽，用于选择 MoE 后端 |
 
 `br --version` 打印已安装的版本。所有命令都支持 `--help`。
@@ -391,6 +392,37 @@ BRW 不会沿用原检查点的内置 Safety 方案。启动时用 `br serve --m
 如果 BRW 的稠密投影层使用 FP8，转换后请运行 `br prepare-dense --model <brw_dir>`，使用与 `br serve` 相同的 GPU 和服务启动参数。
 
 Python 调用方可以从 `bigrabbit.checkpoint` 导入 `BRWReader` 和 `BRWWriter`。
+
+## br doctor
+
+`br doctor` 是只读的环境自检命令：它报告发现了什么、应该如何修复，但不会
+改动任何东西——不安装、不下载、不写文件、不执行修复，也不影响正在运行的
+服务器。GPU 查询仅在驱动层面进行（NVML / `nvidia-smi`），不会创建 CUDA
+上下文，不占用计算资源。
+
+| 检查项 | 验证内容 |
+|---|---|
+| `gpu` | GPU 是否存在、型号与显存；驱动 580+（CUDA 13）；Ampere 及更新架构的计算能力 |
+| `python` | Python 解释器是否满足 `requires-python`；各声明依赖可导入且版本符合 `pyproject.toml` 约束 |
+| `disk` | 可用磁盘空间 vs 模型权重 + KV/临时空间预留（`--kv-reserve`，默认 4 GiB） |
+| `port` | 服务端口与引擎端口（下一个端口）是否可绑定 |
+| `model` | `--model-dir` 下权重文件存在且可读；仅当存在 `manifest.json` 时校验 checksum |
+| `cgroup` | 容器内存限额与余量——与引擎为 host KV 层扩容时使用的是同一组 helper，数字完全一致 |
+
+每项检查给出 `pass`、`warn`、`fail` 或 `skip`，附详情和可执行的修复提示。
+退出码规则：只要有 `fail` 即为 1（`warn` 与 `skip` 不阻塞），因此脚本和
+CI 可以直接以退出码作为门禁：
+
+```bash
+br doctor                          # 人类可读报告
+br doctor --json                   # 供脚本使用的机器可读报告
+br doctor --model-dir ~/models/qwen4 --port 1919
+br doctor --kv-reserve 8           # 更大的磁盘预留（GiB）
+br doctor --skip-checksum          # 即使有 manifest 也不做哈希校验
+```
+
+`--model-dir` 缺省时使用 Hugging Face hub 缓存（如果存在）。端口探测只是
+短暂绑定地址后立即释放，不会连接或修改任何运行中的服务器。
 
 ## br bench bw
 

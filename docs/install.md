@@ -192,12 +192,18 @@ br --version
 # with install.sh:
 "$(dirname "$(readlink -f "$(command -v br)")")/python" -c "import bigrabbit.kernel._pinned_tensor, bigrabbit.kernel._cpu_moe"
 br bench bw          # optional: calibrates CPU vs PCIe bandwidth for the MoE backend
+br doctor            # optional: read-only environment self-check (see below)
 ```
 
 Then head to [quickstart.md](quickstart.md).
 
 ## Troubleshooting
 
+- **Not sure what is blocking startup?** Run `br doctor` first. It checks the
+  GPU and driver, Python dependencies, disk space, serving ports, model files
+  and container memory limits, and reports pass/warn/fail with fix hints. It
+  changes nothing (exit code 1 only on a fail), so it is also safe to run in
+  CI. See [cli.md#br-doctor](cli.md#br-doctor).
 - **`CUDA_HOME is required to build ...`**: set `CUDA_HOME` to a CUDA 13 toolkit
   before installing.
 - **No `nvcc` under `CUDA_HOME`**: you have a runtime/base CUDA image or a

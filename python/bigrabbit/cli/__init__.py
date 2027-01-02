@@ -19,6 +19,7 @@ Commands:
   daemon      Run the BigRabbit supervisor (persistent engine service)
   launch      Configure and launch an agent against a BigRabbit server
   checkpoint  Convert an HF safetensors checkpoint to BRW
+  doctor      Read-only environment self-check (GPU, deps, disk, port, models)
   bench       Run a micro-benchmark (e.g. "bench bw" = CPU vs PCIe bandwidth)
   video       Generate a local video (Wan2.1 or MiniMax-H3)
   generate    Alias for video
@@ -69,6 +70,12 @@ def _run_checkpoint(argv: list[str]) -> int:
     from bigrabbit.checkpoint.__main__ import main
 
     return main(argv, prog="br checkpoint")
+
+
+def _run_doctor(argv: list[str]) -> int:
+    from bigrabbit.cli.doctor import main
+
+    return main(argv, prog="br doctor")
 
 
 def _run_monitor(argv: list[str]) -> int:
@@ -143,6 +150,7 @@ COMMANDS = {
     "daemon": "_run_daemon",
     "launch": "_run_launch",
     "checkpoint": "_run_checkpoint",
+    "doctor": "_run_doctor",
     "bench": "_run_bench",
     "video": "_run_video",
     "generate": "_run_generate",

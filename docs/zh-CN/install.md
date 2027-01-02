@@ -129,12 +129,18 @@ br --version
 # with install.sh:
 "$(dirname "$(readlink -f "$(command -v br)")")/python" -c "import bigrabbit.kernel._pinned_tensor, bigrabbit.kernel._cpu_moe"
 br bench bw          # optional: calibrates CPU vs PCIe bandwidth for the MoE backend
+br doctor            # 可选：只读环境自检（见下文）
 ```
 
 然后参阅[快速开始](quickstart.md)。
 
 ## 故障排查
 
+- **不确定是什么阻塞了启动？** 先运行 `br doctor`。它检查 GPU 与驱动、
+  Python 依赖、磁盘空间、服务端口、模型文件和容器内存限额，逐项给出
+  pass/warn/fail 和修复提示。它不会改动任何东西（仅在出现 fail 时退出码
+  为 1），因此在 CI 中运行也很安全。详见
+  [cli.md#br-doctor](zh-CN/cli.md#br-doctor)。
 - **`CUDA_HOME is required to build ...`**。安装前将 `CUDA_HOME` 设为 CUDA 13 工具包所在目录。
 - **`CUDA_HOME` 下找不到 `nvcc`**。你使用的可能是 CUDA 的 runtime 或 base 镜像，或主机只安装了驱动。请安装完整工具包（使用 `-devel` 镜像或 NVIDIA 的 runfile 安装程序）。构建原生扩展和在运行时即时编译内核都需要编译器。
 - **nvcc 与 torch 的 CUDA 主版本不一致**。`PATH` 指向较旧的 CUDA 工具包（如 11.x 或 12.x）。将 `CUDA_HOME` 和 `PATH` 指向 CUDA 13。

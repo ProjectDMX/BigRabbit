@@ -17,6 +17,7 @@ br <command> [args]
 | `br daemon` | Keep a `br serve` process running under a lightweight supervisor |
 | `br launch` | Configure and launch a coding agent against a server |
 | `br checkpoint` | Convert a Hugging Face checkpoint to the BRW fast-load format |
+| [`br doctor`](#br-doctor) | Read-only environment self-check: GPU, dependencies, disk, ports, model files |
 | `br bench bw` | Measure CPU vs PCIe bandwidth to choose the MoE backend |
 | `br serve --video` | Keep a single-GPU video worker running for repeated HTTP requests |
 | `br video`, `br generate` | Generate MP4 or WebM with Wan2.1 or MiniMax-H3 on one GPU |
@@ -504,6 +505,39 @@ For a BRW with FP8 dense projections, run `br prepare-dense --model <brw_dir>`
 after conversion, using the same GPU and serving options as `br serve`.
 
 Python callers can import `BRWReader` and `BRWWriter` from `bigrabbit.checkpoint`.
+
+## br doctor
+
+`br doctor` is a read-only environment self-check. It reports what it finds and
+how to fix it, but changes nothing: no installs, no downloads, no writes, no
+repairs, and no impact on running servers. GPU queries are driver-level only
+(NVML / `nvidia-smi`); no CUDA context is created and no compute resource is
+used.
+
+| Check | What it verifies |
+|---|---|
+| `gpu` | GPU presence, model and VRAM; driver 580+ (CUDA 13); Ampere-or-newer compute capability |
+| `python` | Interpreter against `requires-python`; every declared dependency importable and within its `pyproject.toml` version range |
+| `disk` | Free space vs model weights plus a KV/scratch reserve (`--kv-reserve`, default 4 GiB) |
+| `port` | The serving port and the engine port (the next one) are bindable |
+| `model` | Weight files present and readable under `--model-dir`; checksums only when a `manifest.json` exists |
+| `cgroup` | Container memory limit and headroom exactly as the engine sizes its host KV tier (the same helpers it uses) |
+
+Each check reports `pass`, `warn`, `fail` or `skip`, with details and an
+executable fix hint. The exit code is 0 unless a check `fail`s (`warn` and
+`skip` do not block), so scripts and CI can gate on it:
+
+```bash
+br doctor                          # human-readable report
+br doctor --json                   # machine-readable report for scripts
+br doctor --model-dir ~/models/qwen4 --port 1919
+br doctor --kv-reserve 8           # larger disk reserve for KV/scratch (GiB)
+br doctor --skip-checksum          # do not hash files even with a manifest
+```
+
+`--model-dir` defaults to the Hugging Face hub cache when it exists. The port
+probe binds the address briefly and releases it; it never contacts or modifies
+a running server.
 
 ## br bench bw
 
