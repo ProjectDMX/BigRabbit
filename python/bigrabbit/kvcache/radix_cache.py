@@ -70,6 +70,12 @@ class TreeNode:
         self.host: list | None = None         # host spans of the paged components
         self.host_window: list | None = None  # host spans of the window component
         self.host_state: list | None = None   # host spans of the state component
+        self.disk: list | None = None         # disk spans of the paged components
+        self.disk_window: list | None = None  # disk spans of the window component
+        self.disk_state: list | None = None   # disk spans of the state component
+        self.disk_node_id: str | None = None
+        self.disk_group: str = ""
+        self.disk_dirty: bool = False
         self.busy = 0                         # copies reading or filling this node
         self.waiters = 0  # prefix restore consumers: skip idle offload, not pressure eviction
         self.held = 0  # requests in flight away from the GPU whose prefix runs through here
@@ -194,6 +200,9 @@ class RadixCache:
         self.evictable = dict.fromkeys(("kv", "window", "state"), 0)
         self.protected = dict.fromkeys(("kv", "window", "state"), 0)
         self.host_states = 0
+        self.disk_states = 0
+        self.deleted_disk_nodes: list[str] = []
+        self.dirty_disk_nodes: set[TreeNode] = set()
         self._clk = 0
         self._released = Evicted([], [], [])  # GPU data dropped outside an eviction call
         self._idle: set[TreeNode] = set()  # unlocked nodes with host data; offload_idle drops
@@ -215,15 +224,15 @@ class RadixCache:
                 break
             pos += node.length
             on_gpu = on_gpu and node.value is not None
-            on_host = on_host and (node.value is not None or node.host is not None)
+            on_host = on_host and (node.value is not None or node.host is not None or node.disk is not None)
             if not on_host:
                 break
             gpu_window = node.value is not None and not node.window_freed
             ok = {}
             for tier, has_window, has_state in (
                 ("gpu", gpu_window, node.state is not None),
-                ("host", gpu_window or node.host_window is not None,
-                 node.state is not None or node.host_state is not None),
+                ("host", gpu_window or node.host_window is not None or node.disk_window is not None,
+                 node.state is not None or node.host_state is not None or node.disk_state is not None),
             ):
                 run = runs[tier]
                 if has_window:
@@ -498,7 +507,7 @@ class RadixCache:
 
         def eligible(n: TreeNode) -> bool:
             return (n.value is not None and n.ref == 0 and not n.busy and self._takes(n)
-                    and (n.host is not None and self._copied(n) or self._may_drop(n))
+                    and ((n.host is not None or n.disk is not None) and self._copied(n) or self._may_drop(n))
                     and all(c.value is None for c in n.children.values()))
 
         heap, push = self._queue([n for n in self._nodes() if eligible(n)],
@@ -508,7 +517,7 @@ class RadixCache:
             if not (self._attached(node) and eligible(node)):
                 continue
             freed += node.length
-            if node.host is not None or node.held:
+            if node.host is not None or node.disk is not None or node.held:
                 self._offload(node, out)
                 survivor, cascaded = self._reclaim_dead(node, out)
             else:
@@ -527,14 +536,14 @@ class RadixCache:
         return self._evict_component(
             num_tokens, "window",
             lambda n: n.value is not None and not n.window_freed and n.window_ref == 0
-            and (n.host_window is not None or self._may_drop(n)),
+            and (n.host_window is not None or n.disk_window is not None or self._may_drop(n)),
             lambda n: n.length, self._drop_window)
 
     def evict_states(self, num: int) -> Evicted:
         """Free GPU state slots from unlocked states, inner nodes included."""
         return self._evict_component(
             num, "state", lambda n: n.state is not None and n.state_ref == 0 and not n.busy
-            and (n.host_state is not None or self._may_drop(n)),
+            and (n.host_state is not None or n.disk_state is not None or self._may_drop(n)),
             lambda n: 1, self._drop_gpu_state)
 
     def _evict_component(self, amount: int, kind: str, eligible, size, drop) -> Evicted:
@@ -565,14 +574,17 @@ class RadixCache:
         evictable, priority = self._host_eviction(reach, restore_targets, active_entries)
         kv = reach == 2
 
+        def is_host_leaf(n: TreeNode) -> bool:
+            return all(c.value is None and c.host is None for c in n.children.values())
+
         def paged(n: TreeNode) -> bool:
             if not kv or not n.host:
                 return False
             if tiered:
                 # Logical rows can still read the very same host copy. Retire both
                 # references together, preserving the KV path to every descendant.
-                return n.is_leaf() and (n.value is None or self._copied(n))
-            return n.value is not None or n.is_leaf()
+                return is_host_leaf(n) and (n.value is None or self._copied(n))
+            return n.value is not None or is_host_leaf(n)
 
         def eligible(n: TreeNode) -> bool:
             return evictable(n) and bool(n.host_window or n.host_state or paged(n))
@@ -586,19 +598,42 @@ class RadixCache:
                 self._drop_host_state(node)
                 continue
             if tiered and paged(node) and node.value is not None:
-                self._remove(node, self._released)
-                self._reclaim_dead(node.parent, self._released)
+                if node.disk is not None:
+                    self._offload(node, self._released)
+                    node.host_window = _release(node.host_window)
+                    self._drop_host_state(node)
+                    node.host = _release(node.host)
+                    self._reclaim_dead(node, self._released)
+                else:
+                    self._remove(node, self._released)
+                    self._reclaim_dead(node.parent, self._released)
                 return  # return logical rows before checking whether another victim is needed
             node.host_window = _release(node.host_window)
             self._drop_host_state(node)
             if not kv or (tiered and node.value is not None):
                 continue
-            if node.host is not None and node.value is not None:
+            if node.host is not None and (node.value is not None or node.disk is not None):
                 node.host = _release(node.host)
-                continue
-            if node.host is not None and node.is_leaf():
-                self._remove(node, self._released)
-                node = node.parent
+                if node.is_leaf() and not self._resumable_end(node):
+                    self._remove(node, self._released)
+                    node = node.parent
+                else:
+                    if not node.parent.is_root() and eligible(node.parent):
+                        push(node.parent)
+                    continue
+            elif node.host is not None and is_host_leaf(node):
+                if node.disk is not None or not node.is_leaf():
+                    node.host = _release(node.host)
+                    if node.is_leaf() and not self._resumable_end(node):
+                        self._remove(node, self._released)
+                        node = node.parent
+                    else:
+                        if not node.parent.is_root() and eligible(node.parent):
+                            push(node.parent)
+                        continue
+                else:
+                    self._remove(node, self._released)
+                    node = node.parent
             survivor, _ = self._reclaim_dead(node, self._released)
             if not survivor.is_root() and eligible(survivor):  # a removal exposed its parent
                 push(survivor)
@@ -638,9 +673,9 @@ class RadixCache:
 
     def _unbacked(self, node: TreeNode):
         """The path KV nodes, window nodes and state of ``node`` with GPU data and no host copy."""
-        kv = [n for n in self._path(node) if n.value is not None and n.host is None]
         window = [n for n in self._window_nodes(node)
                   if n.value is not None and not n.window_freed and n.host_window is None]
+        kv = [n for n in self._path(node) if n.value is not None and n.host is None]
         return kv, window, self.has_state and node.state is not None and node.host_state is None
 
     def locked_unbacked(self) -> Tuple[List[torch.Tensor], List[int], int]:
@@ -721,25 +756,166 @@ class RadixCache:
                 and all(c.value is None for c in node.children.values()))
 
     def _copied(self, node: TreeNode) -> bool:
-        """Whether the host holds ``node``'s GPU state and window too (a window fragment without
+        """Whether the host or disk holds ``node``'s GPU state and window too (a window fragment without
         its own checkpoint needs no copy): leaving the GPU then loses nothing."""
-        return ((node.state is None or node.host_state is not None)
+        return ((node.state is None or node.host_state is not None or node.disk_state is not None)
                 and (self.window is None or node.window_freed or node.host_window is not None
-                     or not self._resumable_end(node)))
+                     or node.disk_window is not None or not self._resumable_end(node)))
 
     def drop_gpu(self) -> None:
         """Idle GPU re-allocation: forget every GPU copy (its locations are about to become
-        invalid) and keep only what the host still holds."""
+        invalid) and keep only what the host or disk still holds."""
         for node in sorted(self._nodes(), key=lambda n: -len(self._path(n))):  # leaves first
             node.value, node.window_freed, node.window_ref = None, True, 0
             if node.state is not None:
                 node.state = None
-                if node.host_state is None:
+                if node.host_state is None and node.disk_state is None:
                     node.purpose = None
             if node.is_leaf() and not self._resumable_end(node):
                 self._remove(node, Evicted([], [], []))
         self.evictable = dict.fromkeys(self.evictable, 0)
         self.protected = dict.fromkeys(self.protected, 0)
+
+    def evict_disk(self, enough: Callable[[], bool]) -> None:
+        """Release disk copies in LRU order until ``enough()``."""
+        def is_disk_leaf(n: TreeNode) -> bool:
+            return all(c.value is None and c.host is None and c.disk is None
+                       for c in n.children.values())
+
+        def eligible(n: TreeNode) -> bool:
+            if n.busy or n.held or n.waiters:
+                return False
+            has_kv = bool(n.disk and (n.value is not None or n.host is not None or is_disk_leaf(n)))
+            return bool(n.disk_window or n.disk_state or has_kv)
+
+        heap, push = self._queue([n for n in self._nodes() if eligible(n)],
+                                 lambda n: self.policy.eviction_key(n, "host"))
+        while heap and not enough():
+            node = heapq.heappop(heap)[2]
+            if not (self._attached(node) and eligible(node)):
+                continue
+            had_meta = node.disk_node_id is not None
+            if node.disk_window is not None:
+                node.disk_window = _release(node.disk_window)
+                node.disk_dirty = True
+            if node.disk_state is not None:
+                self._drop_disk_state(node)
+            if node.disk is not None and (node.value is not None or node.host is not None):
+                node.disk = _release(node.disk)
+                if node.disk_node_id is not None:
+                    self.deleted_disk_nodes.append(node.disk_node_id)
+                    node.disk_node_id = None
+                node.disk_dirty = False
+                self.dirty_disk_nodes.discard(node)
+                if not node.parent.is_root() and eligible(node.parent):
+                    push(node.parent)
+                continue
+            if node.disk is not None and is_disk_leaf(node):
+                if node.is_leaf():
+                    self._remove(node, self._released)
+                    node = node.parent
+                else:
+                    node.disk = _release(node.disk)
+                    if node.disk_node_id is not None:
+                        self.deleted_disk_nodes.append(node.disk_node_id)
+                        node.disk_node_id = None
+                    node.disk_dirty = False
+                    self.dirty_disk_nodes.discard(node)
+                    if not node.parent.is_root() and eligible(node.parent):
+                        push(node.parent)
+                    continue
+            elif node.disk_dirty and had_meta:
+                self.dirty_disk_nodes.add(node)
+            survivor, _ = self._reclaim_dead(node, self._released)
+            if not survivor.is_root() and eligible(survivor):
+                push(survivor)
+
+    def disk_missing(self, node: TreeNode):
+        """Missing host/GPU data along ``node`` that exists on disk."""
+        window = [n for n in self._window_nodes(node)
+                  if (n.value is None or n.window_freed) and n.host_window is None
+                  and n.disk_window is not None]
+        kv = [n for n in self._path(node) if n.value is None and n.host is None and n.disk is not None]
+        state = (self.has_state and node.state is None and node.host_state is None
+                 and node.disk_state is not None)
+        return kv, window, state
+
+    def plan_disk_restore(self, node: TreeNode):
+        """Lock ``node``'s path and list what comes back from disk to host RAM; None while busy."""
+        from .disk_store import DiskRestorePlan
+
+        kv_nodes, win_nodes, need_state = self.disk_missing(node)
+        if not (kv_nodes or win_nodes or need_state):
+            return None
+        all_nodes = list(dict.fromkeys(kv_nodes + win_nodes + ([node] if need_state else [])))
+        if any(n.busy for n in all_nodes):
+            return None
+        marked = [(n, n.length // self.page_size) for n in all_nodes]
+        for n in all_nodes:
+            n.busy += 1
+        kv = [(n, n.length // self.page_size, list(n.disk)) for n in kv_nodes]
+        window = [(n, n.length // self.page_size, n.disk_window[0]) for n in win_nodes]
+        state = (node, node.disk_state[0]) if need_state else None
+        tokens = sum(n.length for n in kv_nodes)
+        return DiskRestorePlan(
+            node=node, kv=kv, window=window, state=state, marked=marked,
+            host_kv=[], host_window=[], host_state=None, tokens=tokens,
+        )
+
+    def finish_disk_restore(self, plan, *, success: bool = True) -> None:
+        """Attach loaded HostCopy objects (or release them on failure) and clear busy marks."""
+        if success:
+            for (n, units, _), copies in zip(plan.kv, plan.host_kv, strict=True):
+                self._attach(n, units, copies, "host")
+            for (n, units, _), copies in zip(plan.window, plan.host_window, strict=True):
+                self._attach(n, units, copies, "host_window")
+            if plan.state is not None and plan.host_state is not None:
+                from .prefix_store import HostSpan
+                plan.node.host_state = [HostSpan(c, 0, 1) for c in plan.host_state]
+                self.host_states += 1
+                self.stats["host_checkpoint_peak"] = max(
+                    self.stats["host_checkpoint_peak"], self.host_states)
+        else:
+            for copies in plan.host_kv:
+                for c in copies:
+                    c.release()
+            for copies in plan.host_window:
+                for c in copies:
+                    c.release()
+            if plan.host_state is not None:
+                for c in plan.host_state:
+                    c.release()
+        pieces = [p for n, units in plan.marked for p, _, _ in self._pieces(n, units)]
+        for p in pieces:
+            p.busy -= 1
+            if success and self._attached(p) and (p.host is not None or p.host_state is not None):
+                self._idle.add(p)
+            self._drop_if_doomed(p)
+
+    def drop_disk_node(self, node: TreeNode) -> None:
+        """Invalidate corrupted disk references on ``node`` and prune unresumable leaves."""
+        if not self._attached(node):
+            return
+        if node.disk_node_id is not None:
+            self.deleted_disk_nodes.append(node.disk_node_id)
+            node.disk_node_id = None
+        node.disk_dirty = False
+        self.dirty_disk_nodes.discard(node)
+        self._drop_disk_state(node, count=False)
+        node.disk = _release(node.disk)
+        node.disk_window = _release(node.disk_window)
+        if node.value is None and node.host is None and not node.busy and not node.held and not node.ref:
+            # Unbacked branch is no longer readable from disk; drop unreachable subtree.
+            below = [node]
+            for cur in below:
+                below.extend(cur.children.values())
+            if all(cur.value is None and cur.host is None and not cur.busy and not cur.held and not cur.ref
+                   for cur in below):
+                parent = node.parent
+                self._remove_branch(node, self._released)
+                self._reclaim_dead(parent, self._released)
+                return
+        self._reclaim_dead(node, self._released)
 
     def abandon(self, plan: CopyPlan) -> None:
         self._end_plan(plan)
@@ -810,7 +986,7 @@ class RadixCache:
         """State nodes above ``node`` on its unbranched path (stopping at the first branch)."""
         out, cur = [], node.parent
         while cur is not None and not cur.is_root() and len(cur.children) == 1:
-            if cur.state is not None or cur.host_state is not None:
+            if cur.state is not None or cur.host_state is not None or cur.disk_state is not None:
                 out.append(cur)
             cur = cur.parent
         return out
@@ -830,6 +1006,7 @@ class RadixCache:
             if node.state is not None:
                 self._drop_gpu_state(node, self._released, count=False)
             self._drop_host_state(node, count=False)
+            self._drop_disk_state(node, count=False)
             node.state_doomed = False
 
     def take_released(self) -> Evicted:
@@ -915,13 +1092,18 @@ class RadixCache:
         head.ref, head.busy, head.held = node.ref, node.busy, node.held
         head.waiters = node.waiters
         head.window_freed, head.window_ref = node.window_freed, node.window_ref
+        head.disk_group = node.disk_group
         units = pos // self.page_size
-        for attr in ("host", "host_window"):
+        for attr in ("host", "host_window", "disk", "disk_window"):
             spans = getattr(node, attr)
             if spans is not None:
                 halves = [s.split(units) for s in spans]
                 setattr(head, attr, [h for h, _ in halves])
                 setattr(node, attr, [t for _, t in halves])
+        if node.disk is not None or node.disk_window is not None or node.disk_state is not None:
+            head.disk_dirty = node.disk_dirty = True
+            self.dirty_disk_nodes.add(head)
+            self.dirty_disk_nodes.add(node)
         self._link(head, parent)
         node.key = node.key[pos:]
         if node.value is not None:
@@ -1034,12 +1216,13 @@ class RadixCache:
             node = node.parent
 
     def _resumable_end(self, node: TreeNode) -> bool:
-        if node.value is None and node.host is None:
+        if node.value is None and node.host is None and node.disk is None:
             return False
-        if self.has_state and node.state is None and node.host_state is None:
+        if self.has_state and node.state is None and node.host_state is None and node.disk_state is None:
             return False
         gpu_window = node.value is not None and not node.window_freed
-        return self.window is None or gpu_window or node.host_window is not None
+        return (self.window is None or gpu_window or node.host_window is not None
+                or node.disk_window is not None)
 
     def _offload(self, node: TreeNode, out: Evicted) -> None:
         """Release GPU data while retaining the node and its held host descendants."""
@@ -1069,8 +1252,16 @@ class RadixCache:
         if node.state is not None:
             self._drop_gpu_state(node, out)
         self._drop_host_state(node)
+        self._drop_disk_state(node)
         node.host = _release(node.host)
         node.host_window = _release(node.host_window)
+        node.disk = _release(node.disk)
+        node.disk_window = _release(node.disk_window)
+        node.disk_dirty = False
+        self.dirty_disk_nodes.discard(node)
+        if node.disk_node_id is not None:
+            self.deleted_disk_nodes.append(node.disk_node_id)
+            node.disk_node_id = None
         self._unlink(node)
         return node.length
 
@@ -1091,11 +1282,11 @@ class RadixCache:
         self._account("window", -node.length, locked=False)
 
     def _drop_gpu_state(self, node: TreeNode, out: Evicted, count: bool = True) -> None:
-        """Drop the GPU copy of a state; the state is gone once no host copy remains."""
+        """Drop the GPU copy of a state; the state is gone once no host or disk copy remains."""
         out.states.append(node.state)
         node.state = None
         self._account("state", -1, locked=False)
-        if node.host_state is None:
+        if node.host_state is None and node.disk_state is None:
             self.stats["checkpoint_evicted"] += count
             node.purpose, node.state_doomed = None, False
 
@@ -1104,9 +1295,21 @@ class RadixCache:
             return
         node.host_state = _release(node.host_state)
         self.host_states -= 1
-        if node.state is None:
+        if node.state is None and node.disk_state is None:
             self.stats["checkpoint_evicted"] += count
             node.purpose, node.state_doomed = None, False
+
+    def _drop_disk_state(self, node: TreeNode, count: bool = True) -> None:
+        if node.disk_state is None:
+            return
+        node.disk_state = _release(node.disk_state)
+        self.disk_states -= 1
+        if node.state is None and node.host_state is None:
+            self.stats["checkpoint_evicted"] += count
+            node.purpose, node.state_doomed = None, False
+        if node.disk is not None or node.disk_window is not None:
+            node.disk_dirty = True
+            self.dirty_disk_nodes.add(node)
 
     def _evicted(self, out: Evicted) -> Evicted:
         cat = lambda xs: torch.cat(xs) if xs else self.empty
@@ -1197,7 +1400,10 @@ class RadixCache:
 
 def _release(spans: list | None) -> None:
     for s in spans or ():
-        s.copy.release()
+        if hasattr(s, "copy"):
+            s.copy.release()
+        else:
+            s.release()
     return None
 
 

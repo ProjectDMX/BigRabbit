@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, List, Literal, get_args
 import torch
 from bigrabbit.distributed import DistributedInfo
 from bigrabbit.env import ENV
-from bigrabbit.kvcache.host_budget import validate_host_gib
+from bigrabbit.kvcache.host_budget import (
+    validate_disk_gib,
+    validate_disk_min_tokens,
+    validate_host_gib,
+)
 from bigrabbit.models.gguf.reader import is_gguf_path
 from bigrabbit.models.register import _load_attr, get_model_spec
 
@@ -159,6 +163,10 @@ class EngineConfig:
     # min(40% of the host memory available once the model is loaded, 25% of the RAM,
     # 64 GiB), computed host-wide and divided by the TP workers sharing the host.
     prefix_cache_host_gib: float | None = None
+    # Persistent disk prefix cache (GiB per engine worker); 0 keeps it off (opt-in).
+    prefix_cache_disk_gib: float = 0.0
+    prefix_cache_disk_dir: str | None = None
+    prefix_cache_disk_min_tokens: int = 1024
     # GiB per GPU worker shared by target KV, GDN states and records, and drafter history.
     # None sizes the shared pool automatically.
     runtime_cache_gib: float | None = None
@@ -224,6 +232,15 @@ class EngineConfig:
                 raise ValueError(f"--runtime-cache-gib must be > 0, got {self.runtime_cache_gib}")
         if self.prefix_cache_host_gib is not None:
             validate_host_gib(self.prefix_cache_host_gib)
+        validate_disk_gib(self.prefix_cache_disk_gib)
+        validate_disk_min_tokens(self.prefix_cache_disk_min_tokens)
+        if self.prefix_cache_disk_dir is not None and not self.prefix_cache_disk_dir.strip():
+            raise ValueError("--prefix-cache-disk-dir must be a non-empty path")
+        if self.prefix_cache_disk_gib > 0:
+            if self.cache_type == "naive":
+                raise ValueError("--prefix-cache-disk-gib needs prefix reuse (--cache-type radix)")
+            if self.prefix_cache_host_gib == 0:
+                raise ValueError("--prefix-cache-disk-gib requires a nonzero host cache budget (--prefix-cache-host-gib)")
         if self.speculative_phase not in ("outwave", "all", "inwave"):
             raise ValueError("--speculative-phase must be outwave, all or inwave")
         ring = self.gdn_replay_buffer_len

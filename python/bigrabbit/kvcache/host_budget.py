@@ -6,6 +6,8 @@ wraps these functions with the ``/proc`` reads and the TP-rank agreement.
 """
 from __future__ import annotations
 
+import os
+
 GIB = 1 << 30
 
 # One rule for every machine, applied to the host as a whole and then shared by the
@@ -71,3 +73,30 @@ def validate_host_gib(value: float) -> None:
     """Reject a negative ``--prefix-cache-host-gib``; 0 disables the host tier."""
     if value < 0:
         raise ValueError(f"--prefix-cache-host-gib must be >= 0, got {value}")
+
+
+def explicit_disk_budget_bytes(gib: float) -> int:
+    """An explicit ``--prefix-cache-disk-gib`` in bytes; 0 disables the disk tier."""
+    return int(gib * GIB)
+
+
+def validate_disk_gib(value: float) -> None:
+    """Reject a negative ``--prefix-cache-disk-gib``; 0 disables the disk tier."""
+    if value < 0:
+        raise ValueError(f"--prefix-cache-disk-gib must be >= 0, got {value}")
+
+
+def validate_disk_min_tokens(value: int) -> None:
+    """Reject a negative ``--prefix-cache-disk-min-tokens``."""
+    if value < 0:
+        raise ValueError(f"--prefix-cache-disk-min-tokens must be >= 0, got {value}")
+
+
+def default_prefix_cache_disk_dir() -> str:
+    """Default directory for persistent disk prefix cache when ``--prefix-cache-disk-dir`` is omitted."""
+    env_dir = os.environ.get("BIGRABBIT_PREFIX_CACHE_DIR")
+    if env_dir:
+        return env_dir
+    cache_home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(cache_home, "bigrabbit", "prefix_cache")
+

@@ -21,7 +21,8 @@ from typing import Callable, List
 import torch
 from bigrabbit.kernel.pinned import alloc_pinned_tensor
 from bigrabbit.kvcache.host_budget import (
-    clamp_to_cgroup_memory, default_host_budget_bytes, explicit_host_budget_bytes,
+    clamp_to_cgroup_memory, default_host_budget_bytes, explicit_disk_budget_bytes,
+    explicit_host_budget_bytes,
 )
 from bigrabbit.kvcache.runtime_pool import upload
 from bigrabbit.utils import cgroup_mem_headroom, cgroup_mem_limit, mem_available, mem_total
@@ -51,6 +52,12 @@ def host_budget_bytes(config, group=None) -> int:
     return int(budget.item())
 
 
+def disk_budget_bytes(config) -> int:
+    """--prefix-cache-disk-gib in bytes per worker; 0 disables the persistent disk tier."""
+    gib = getattr(config, "prefix_cache_disk_gib", 0.0) or 0.0
+    return explicit_disk_budget_bytes(gib) if gib > 0 else 0
+
+
 def transfer_device_bytes(config) -> int:
     """GPU bytes the copy module takes when the host tier is on (charged to the KV budget)."""
     return 2 * STAGING_BYTES if config.prefix_cache_host_gib != 0 else 0
@@ -61,9 +68,9 @@ class HostStore:
     whole, otherwise it can be split between rows. Pinning the store once at startup
     avoids stalling the worker for hundreds of milliseconds on each new block."""
 
-    def __init__(self, budget: int) -> None:
+    def __init__(self, budget: int, *, buf: torch.Tensor | None = None) -> None:
         self.budget = budget
-        self.buf = alloc_pinned_tensor(budget, dtype=torch.uint8)
+        self.buf = buf if buf is not None else alloc_pinned_tensor(budget, dtype=torch.uint8)
         # Sorted [offset, size]. Sizes stay multiples of _ALIGN, so b bytes fit iff b <= size.
         self.free_extents: List[List[int]] = [[0, budget // _ALIGN * _ALIGN]]
         self.used = 0
@@ -348,9 +355,18 @@ class CopyTask:
     span: HostSpan
 
 
+class _CpuEvent:
+    def query(self) -> bool:
+        return True
+
+    def elapsed_time(self, end) -> float:
+        return 0.0
+
+
 class _Job:
-    def __init__(self, tasks, done, keep) -> None:
-        self.start, self.end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
+    def __init__(self, tasks, done, keep, *, cuda: bool = True) -> None:
+        self.start, self.end = ((torch.cuda.Event(enable_timing=True) for _ in range(2))
+                                if cuda else (_CpuEvent(), _CpuEvent()))
         self.done, self.keep = done, keep  # keep: tensors the copy reads until it finishes
         self.nbytes = sum(t.span.nbytes for t in tasks)
         self.bytes_by_comp: dict[str, int] = {}
@@ -366,7 +382,9 @@ class PrefixTransfer:
                  max_backup_jobs: int = 64) -> None:
         self.device = device
         self.max_backup_jobs = max_backup_jobs
-        self.streams = {d: torch.cuda.Stream(device) for d in ("d2h", "h2d")}
+        self._is_cuda = device.type == "cuda"
+        self.streams = ({d: torch.cuda.Stream(device) for d in ("d2h", "h2d")}
+                        if self._is_cuda else {})
         self.staging = {d: torch.empty(staging_bytes, dtype=torch.uint8, device=device)
                         for d in ("d2h", "h2d")}
         self.jobs = {d: deque() for d in ("d2h", "h2d")}
@@ -392,7 +410,7 @@ class PrefixTransfer:
         return sum(j.nbytes for q in self.jobs.values() for j in q)
 
     def submit(self, direction: str, tasks: List[CopyTask], done: Callable[[], None],
-               keep=()) -> torch.cuda.Event:
+               keep=()):
         """Run ``tasks`` after all work already queued on the current stream; ``done`` runs
         from ``poll`` once they completed."""
         expanded = []
@@ -421,20 +439,30 @@ class PrefixTransfer:
                     if task.comp.residency is not None:
                         task.comp.residency.finish_restore(task.index)
             done()
-        # A shared runtime keeps page ids on the host.
-        tasks = [t if t.index.is_cuda else CopyTask(t.comp, upload(t.index, self.device), t.span)
-                 for t in tasks]
-        stream = self.streams[direction]
-        stream.wait_stream(torch.cuda.current_stream(self.device))
-        job = _Job(tasks, completed, [*keep, *(t.index for t in tasks)])
-        for copy in copies:
-            copy.event = job.end
-        with torch.cuda.stream(stream):
-            job.start.record()
+        if self._is_cuda:
+            # A shared runtime keeps page ids on the host.
+            tasks = [t if t.index.is_cuda else CopyTask(t.comp, upload(t.index, self.device), t.span)
+                     for t in tasks]
+            stream = self.streams[direction]
+            stream.wait_stream(torch.cuda.current_stream(self.device))
+            job = _Job(tasks, completed, [*keep, *(t.index for t in tasks)], cuda=True)
+            for copy in copies:
+                copy.event = job.end
+            with torch.cuda.stream(stream):
+                job.start.record()
+                for task in tasks:
+                    for family, view in enumerate(task.comp.views()):
+                        self._copy(direction, view, family, task)
+                job.end.record()
+        else:
+            tasks = [CopyTask(t.comp, t.index.to(dtype=torch.int64, device=self.device), t.span)
+                     for t in tasks]
+            job = _Job(tasks, completed, [*keep, *(t.index for t in tasks)], cuda=False)
+            for copy in copies:
+                copy.event = job.end
             for task in tasks:
                 for family, view in enumerate(task.comp.views()):
                     self._copy(direction, view, family, task)
-            job.end.record()
         self.jobs[direction].append(job)
         return job.end
 
@@ -455,9 +483,9 @@ class PrefixTransfer:
             for host in task.span.copy.view(family, task.span.start + lo, k):
                 part = flat[at : at + host.numel()]
                 if direction == "d2h":
-                    host.copy_(part, non_blocking=True)
+                    host.copy_(part, non_blocking=self._is_cuda)
                 else:
-                    part.copy_(host, non_blocking=True)
+                    part.copy_(host, non_blocking=self._is_cuda)
                 at += host.numel()
             if direction == "h2d":
                 view.index_copy_(0, idx, buf)

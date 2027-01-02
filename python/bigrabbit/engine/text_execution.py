@@ -27,7 +27,8 @@ from bigrabbit.engine.status import TextStatus
 from bigrabbit.engine.table import TableManager
 from bigrabbit.dmi import DMI
 from bigrabbit.engine.observations import build as build_observer
-from bigrabbit.kvcache.prefix_store import host_budget_bytes
+from bigrabbit.kvcache.disk_store import model_fingerprint_from_config
+from bigrabbit.kvcache.prefix_store import disk_budget_bytes, host_budget_bytes
 from bigrabbit.utils import init_logger, load_tokenizer, mem_GB
 
 if TYPE_CHECKING:
@@ -104,6 +105,7 @@ class TextExecution:
 
     def _bind_cache(self, engine: Engine) -> None:
         config = self.config
+        disk_bytes = disk_budget_bytes(config)
         # All storage tiers share full-token coordinates in one page table.
         self.cache = CacheManager(
             engine.num_pages, config.page_size, engine.page_table, config.cache_type,
@@ -121,6 +123,12 @@ class TextExecution:
             tp_group=engine.tp_cpu_group if config.tp_info.size > 1 else None,
             page_units=engine.page_units,
             require_prefix_data=self.observer is not None and self.observer.full_prompt,
+            disk_bytes=disk_bytes,
+            disk_dir=config.prefix_cache_disk_dir,
+            disk_min_tokens=config.prefix_cache_disk_min_tokens,
+            disk_required=disk_bytes > 0,
+            model_fingerprint=model_fingerprint_from_config(config) if disk_bytes > 0 else None,
+            tp_rank=config.tp_info.rank,
         )
         # The effective host budget is logged once the host cache is actually built:
         # this covers an explicit --prefix-cache-host-gib and every KV placement (the
@@ -137,6 +145,12 @@ class TextExecution:
             else:
                 logger.info_rank0(f"Host KV tier: {mem_GB(per_worker)} "
                                   f"(host cache initialized)")
+        disk = self.cache.disk
+        if disk is not None:
+            logger.info_rank0(
+                f"Disk prefix tier: {mem_GB(disk.budget)} per worker at {disk.root_dir} "
+                f"(min_tokens={disk.min_tokens}, used={mem_GB(disk.used)})"
+            )
 
     @property
     def wave_active(self) -> bool:
@@ -186,11 +200,14 @@ class TextExecution:
 
     def shutdown(self) -> None:
         try:
-            self.engine.ctx.dmi.close()
+            self.cache.close()
         finally:
-            # A report writer may fail only on rank zero. Its peers still need the barrier.
-            self.tp_group.barrier().wait()
-            self.engine.shutdown()
+            try:
+                self.engine.ctx.dmi.close()
+            finally:
+                # A report writer may fail only on rank zero. Its peers still need the barrier.
+                self.tp_group.barrier().wait()
+                self.engine.shutdown()
 
     def _run(self, batch: Batch, run, *args, riders: Batch | None = None):
         try:

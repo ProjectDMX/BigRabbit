@@ -49,7 +49,10 @@ def shared_pool(prefix_cache: dict | None) -> dict | None:
             "host_used_bytes": prefix_cache["host_used_bytes"],
             "host_budget_bytes": prefix_cache["host_budget_bytes"],
             # Cumulative host bytes eviction reclaimed; absent in older status objects.
-            "host_evicted_bytes": prefix_cache.get("host_evicted_bytes", 0)}
+            "host_evicted_bytes": prefix_cache.get("host_evicted_bytes", 0),
+            "disk_used_bytes": prefix_cache.get("disk_used_bytes", 0),
+            "disk_budget_bytes": prefix_cache.get("disk_budget_bytes", 0),
+            "disk_evicted_bytes": prefix_cache.get("disk_evicted_bytes", 0)}
 
 
 def format_value(value, unit: str = "") -> str:

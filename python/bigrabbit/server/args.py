@@ -425,6 +425,30 @@ def parse_args(
     )
 
     parser.add_argument(
+        "--prefix-cache-disk-gib",
+        type=float,
+        default=ServerArgs.prefix_cache_disk_gib,
+        help="Persistent disk prefix cache size limit in GiB per worker (L3 tier, survives "
+        "restarts and host-tier eviction). 0 (default) keeps the disk tier off.",
+    )
+
+    parser.add_argument(
+        "--prefix-cache-disk-dir",
+        type=str,
+        default=ServerArgs.prefix_cache_disk_dir,
+        help="Directory for the persistent disk prefix cache when --prefix-cache-disk-gib > 0. "
+        "Defaults to $BIGRABBIT_PREFIX_CACHE_DIR or ~/.cache/bigrabbit/prefix_cache.",
+    )
+
+    parser.add_argument(
+        "--prefix-cache-disk-min-tokens",
+        type=int,
+        default=ServerArgs.prefix_cache_disk_min_tokens,
+        help="Minimum cumulative prefix length in tokens before a prefix is persisted to disk "
+        "(default: 1024).",
+    )
+
+    parser.add_argument(
         "--runtime-cache-gib",
         type=float,
         default=ServerArgs.runtime_cache_gib,
@@ -800,6 +824,8 @@ def parse_args(
 
     if kwargs["model_path"].startswith("~"):
         kwargs["model_path"] = os.path.expanduser(kwargs["model_path"])
+    if kwargs.get("prefix_cache_disk_dir") and kwargs["prefix_cache_disk_dir"].startswith("~"):
+        kwargs["prefix_cache_disk_dir"] = os.path.expanduser(kwargs["prefix_cache_disk_dir"])
     draft_path = kwargs.get("speculative_draft_model_path")
     # Explicitly off: a retained draft path is reported as requested, never downloaded.
     if draft_path and kwargs["speculative_num_steps"] != 0 and kwargs["speculative_method"] != "none":
