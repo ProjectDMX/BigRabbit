@@ -170,6 +170,9 @@ MTP 和 DFlash2 均已正式支持，无需开启实验功能。由目标模型�
 | `--attention-backend`、`--attn` | auto | 建议保留 `auto`。Flash-Next 使用 `qsa_sparse`。 |
 | `--cache-type` | radix | `radix` 复用提示词的公共前缀（包括线性注意力状态）。`naive` 禁用复用。 |
 | `--prefix-cache-host-gib` | auto：取权重、专家和主机端表加载后可用主机内存的 40%、机器总内存的 25%、64 GiB 三者中的最小值；先算主机整体预算，再除以共享该主机的 TP 工作进程数（取各 TP 进程中的最小值；容器内按 cgroup 内存限额收敛）。显式指定的值按工作进程计，原样生效，不会被截断 | 每个工作进程可用的主机锁页内存，由缓存前缀、暂停的请求和分层 KV 共用。设为 0 可禁用主机缓存层。 |
+| `--prefix-cache-disk-gib` | 0（关闭） | 每个工作进程的持久化磁盘前缀缓存（L3 层）大小上限（GiB）。在热路径之外异步持久化分页 KV、滑动窗口单元和线性注意力状态检查点，使缓存前缀在重启和主机层驱逐后依然保留。需要 `--cache-type radix` 且主机缓存层预算大于 0。 |
+| `--prefix-cache-disk-dir` | `$BIGRABBIT_PREFIX_CACHE_DIR` 或 `~/.cache/bigrabbit/prefix_cache` | 启用 `--prefix-cache-disk-gib > 0` 时持久化磁盘前缀缓存的存放目录。每个工作进程保存在 `rank_<rank>/` 下，并在启动时校验模型、版本和布局指纹。 |
+| `--prefix-cache-disk-min-tokens` | 1024 | 持久化到磁盘所需的最小累计前缀 token 数。 |
 | `--prefix-cache-policy` | baseline | 线性注意力状态的保存位置。`baseline` 在每个提示词末尾附近保存。`continuation` 在每轮提示词末尾、已提交内容的末尾和已观察到的分叉点保存。 |
 | `--enable-special-token-ckpt` | off | 在工具调用起始 token 之后保留一个可复用的状态点。客户端改写工具调用时，只有调用正文的缓存会失效。 |
 

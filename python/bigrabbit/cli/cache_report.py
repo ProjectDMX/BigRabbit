@@ -44,6 +44,9 @@ def format_shared_pool(pool: dict) -> list[str]:
     if pool["host_budget_bytes"]:
         parts.append(f"host {format_bytes(pool['host_used_bytes'])}"
                      f"/{format_bytes(pool['host_budget_bytes'])}")
+    if pool.get("disk_budget_bytes"):
+        parts.append(f"disk {format_bytes(pool.get('disk_used_bytes', 0))}"
+                     f"/{format_bytes(pool['disk_budget_bytes'])}")
     return [f"shared held {format_bytes(pool['held_bytes'])}/{format_bytes(pool['budget_bytes'])}"
             f"  used {format_bytes(pool['used_bytes'])}  idle {format_bytes(pool['idle_bytes'])}"
             f"  free {format_bytes(pool['free_bytes'])}",

@@ -15,13 +15,17 @@ import torch
 
 from bigrabbit.core import Batch, Ledger, Req
 from bigrabbit.kvcache import window as swa
+from bigrabbit.kvcache.disk_store import DiskStore, build_cache_fingerprint
+from bigrabbit.kvcache.host_budget import default_prefix_cache_disk_dir
 from bigrabbit.kvcache.prefix_policy import ANCHOR, INPUT, OUTPUT, POLICIES
 from bigrabbit.kvcache.prefix_store import CopyTask, aligned, units_of
 from bigrabbit.kvcache.radix_cache import CacheHandle, RadixCache, TreeNode
 from bigrabbit.kvcache.runtime_pool import Claim, Units, upload
-from bigrabbit.utils import align_ceil, align_down, div_ceil
+from bigrabbit.utils import align_ceil, align_down, div_ceil, init_logger
 
 from .host_tier import HostTier, build_components
+
+logger = init_logger(__name__)
 
 if TYPE_CHECKING:
     from .admission import PendingReq
@@ -106,7 +110,11 @@ class CacheManager:
                  linear_state_pool=None, swa_pool=None, sliding_window_size=None,
                  policy: str = "baseline", host_bytes: int = 0, host_required: bool = True,
                  draft_kv=None,
-                 tp_group=None, page_units=None, require_prefix_data=False):
+                 tp_group=None, page_units=None, require_prefix_data=False,
+                 disk_bytes: int = 0, disk_dir: str | None = None,
+                 disk_min_tokens: int = 1024, disk_required: bool = False,
+                 model_fingerprint: dict | None = None, tp_rank: int = 0,
+                 host_buf: torch.Tensor | None = None):
         device = page_table.device
         self.require_prefix_data = require_prefix_data
         # Page 0 is the runtime's dummy. The host chooses the lowest free IDs before
@@ -169,11 +177,16 @@ class CacheManager:
             "checkpoint_created", "checkpoint_deduplicated", "checkpoint_pruned",
             "checkpoint_evicted", "gpu_checkpoint_peak", "host_checkpoint_peak",
             "gpu_reused_tokens", "host_reused_tokens", "host_evicted_bytes",
+            "disk_reused_tokens", "disk_evicted_bytes",
             "recomputed_tokens", "capture_skipped"), 0)
         if host_bytes and not self.reuse and page_units is None:
             if host_required:
                 raise ValueError("--prefix-cache-host-gib needs prefix reuse (--cache-type radix)")
             host_bytes = 0
+        if disk_bytes and not self.reuse and page_units is None:
+            if disk_required:
+                raise ValueError("--prefix-cache-disk-gib needs prefix reuse (--cache-type radix)")
+            disk_bytes = 0
         # A shared runtime also keeps paused requests on the host, with or without a tree.
         layout = dict(
             window=self.window_cache or (page_units is not None and self.swa_paged),
@@ -191,13 +204,46 @@ class CacheManager:
                 required=False)
         self.tp_group = tp_group  # CPU group when TP > 1: ranks agree on finished copies
         limit = align_ceil(sliding_window_size, page_size) if self.components["window"] else 0
-        self.host = (HostTier(device, host_bytes, self.components, limit, tp_group)
+        self.host = (HostTier(device, host_bytes, self.components, limit, tp_group, host_buf=host_buf)
                      if host_bytes else None)
+        if disk_bytes and self.host is None:
+            if disk_required:
+                raise ValueError("--prefix-cache-disk-gib requires a nonzero host cache budget (--prefix-cache-host-gib)")
+            disk_bytes = 0
         self._restore_wait: dict[int, _RestoreWait] = {}
         self._recomputing: dict[int, TreeNode] = {}
         self._backups_due = 0
         self.tree = self._make_tree()
         self._host_reuse: dict[int, int] = {}  # uid -> tokens its admission got from the host
+        self._disk_wait: dict[int, int] = {}  # uid -> tokens staged from disk while restoring
+        self._disk_reuse: dict[int, int] = {}  # uid -> tokens its admission got from disk
+        self.disk: DiskStore | None = None
+        if disk_bytes > 0:
+            fingerprint = build_cache_fingerprint(
+                self.components,
+                self.page_size,
+                sliding_window_size=self.sliding_window_size if self.window_cache else None,
+                has_state=self.state_cache,
+                model_fingerprint=model_fingerprint,
+                tp_size=tp_group.size() if tp_group is not None else 1,
+                tp_rank=tp_rank,
+            )
+            self.disk = DiskStore(
+                disk_dir or default_prefix_cache_disk_dir(),
+                disk_bytes,
+                fingerprint,
+                rank=tp_rank,
+                min_tokens=disk_min_tokens,
+            )
+            if self.tree is not None:
+                self.disk.load_into_tree(
+                    self.tree,
+                    self.components,
+                    self.page_size,
+                    tp_group=self.tp_group,
+                    evict_cb=self._evict_disk,
+                )
+                self.stats["disk_evicted_bytes"] = self.disk.stats["disk_evicted_bytes"]
         self.empty = torch.empty(0, dtype=torch.int32, device=self.index_device)
         self._deferred_pages: list[torch.Tensor] | None = None
         self._deferred_windows: list[torch.Tensor] | None = None
@@ -315,6 +361,8 @@ class CacheManager:
         if self.host is None:
             return False
         if self.host.transfer.pending:
+            return True
+        if self.disk is not None and (self.disk.has_pending_reads or self.disk.has_pending_writes):
             return True
         tree = self.tree
         return tree is not None and (tree.idle_pending or
@@ -434,11 +482,22 @@ class CacheManager:
                "host_allocated_bytes": 0, "host_used_bytes": 0, "host_inflight_bytes": 0,
                "transfer_device_bytes": 0, "host_checkpoint_count": 0, "restore_wait_ms": 0.0,
                "h2d_bytes": 0, "d2h_bytes": 0, "h2d_batches": 0, "d2h_batches": 0,
-               "h2d_time_ms": 0.0, "d2h_time_ms": 0.0, **self.stats}
+               "h2d_time_ms": 0.0, "d2h_time_ms": 0.0,
+               "disk_enabled": False, "disk_dir": None, "disk_budget_bytes": 0,
+               "disk_used_bytes": 0, "disk_inflight_bytes": 0, "disk_checkpoint_count": 0,
+               "disk_written_bytes": 0, "disk_read_bytes": 0, "disk_hits": 0,
+               "disk_rejected_files": 0, **self.stats}
         if self.host is not None:
             out.update(self.host.status())
             if self.tree is not None:
                 out["host_checkpoint_count"] = self.tree.host_states
+        if self.disk is not None:
+            out.update(self.disk.status())
+            out["disk_evicted_bytes"] = max(
+                out.get("disk_evicted_bytes", 0), self.disk.stats["disk_evicted_bytes"]
+            )
+            if self.tree is not None:
+                out["disk_checkpoint_count"] = self.tree.disk_states
         if self.page_units is not None:
             cold_pages = self._tree_pages(unlocked=True) if self.residency is not None else None
             out["runtime"] = dict(self.page_units.blocks.status(), **self.runtime_stats,
@@ -513,8 +572,91 @@ class CacheManager:
                 self.tree.wait(target, 1)
         return result
 
+    def _start_disk_restore(self, uid: int, node: TreeNode) -> Transfer:
+        plan = self.tree.plan_disk_restore(node)
+        if plan is None:
+            return Transfer.COPYING
+        tokens = sum(n.length for n, _, _ in plan.kv)
+        win_tokens = sum(n.length for n, _, _ in plan.window)
+        if (tokens > self.available_size
+                or (plan.window and win_tokens > self.swa_available_size)
+                or (plan.state is not None and self.mamba_available_size < 1)):
+            self.tree.finish_disk_restore(plan, success=False)
+            return Transfer.READY
+
+        comps = self.components
+        paged = comps["paged"]
+        win_comp = comps.get("window")
+        state_comp = comps.get("state")
+
+        need_bytes = (
+            sum(units * sum(c.row_bytes()) for _, units, _ in plan.kv for c in paged)
+            + (sum(units * sum(win_comp.row_bytes()) for _, units, _ in plan.window)
+               if win_comp is not None else 0)
+            + (sum(state_comp.row_bytes()) if plan.state is not None and state_comp is not None else 0)
+        )
+        if need_bytes > self.host.store.budget:
+            self.tree.finish_disk_restore(plan, success=False)
+            return Transfer.READY
+
+        if self.host.store.budget - self.host.store.used < need_bytes:
+            self._make_host_room([need_bytes], 1, reach=2, restore_targets={node})
+
+        alloc_ok = True
+        for _, units, _ in plan.kv:
+            copies = []
+            for c in paged:
+                copy = self.host.allocate_raw(c, units)
+                if copy is None:
+                    self._make_host_room(c.row_bytes(), units, reach=2, restore_targets={node})
+                    copy = self.host.allocate_raw(c, units)
+                if copy is None:
+                    alloc_ok = False
+                    break
+                copies.append(copy)
+            if not alloc_ok:
+                for c in copies:
+                    c.release()
+                break
+            plan.host_kv.append(copies)
+
+        if alloc_ok and win_comp is not None:
+            for _, units, _ in plan.window:
+                copy = self.host.allocate_raw(win_comp, units)
+                if copy is None:
+                    self._make_host_room(win_comp.row_bytes(), units, reach=2, restore_targets={node})
+                    copy = self.host.allocate_raw(win_comp, units)
+                if copy is None:
+                    alloc_ok = False
+                    break
+                plan.host_window.append([copy])
+
+        if alloc_ok and plan.state is not None and state_comp is not None:
+            copy = self.host.allocate_raw(state_comp, 1)
+            if copy is None:
+                self._make_host_room(state_comp.row_bytes(), 1, reach=2, restore_targets={node})
+                copy = self.host.allocate_raw(state_comp, 1)
+            if copy is None:
+                alloc_ok = False
+            else:
+                plan.host_state = [copy]
+
+        if not alloc_ok:
+            self.tree.finish_disk_restore(plan, success=False)
+            return Transfer.READY
+
+        self._disk_wait[uid] = max(self._disk_wait.get(uid, 0), plan.tokens)
+        self.disk.start_read(plan)
+        return Transfer.COPYING
+
     def _restore_prefix(self, uid: int, node: TreeNode, growth: int | None, states: int, table) -> Transfer:
-        if node.busy or (plan := self.tree.plan_restore(node)) is None:
+        if node.busy:
+            return Transfer.COPYING
+        if self.disk is not None:
+            disk_kv, disk_win, disk_state = self.tree.disk_missing(node)
+            if disk_kv or disk_win or disk_state:
+                return self._start_disk_restore(uid, node)
+        if (plan := self.tree.plan_restore(node)) is None:
             return Transfer.COPYING
         tokens = sum(n.length for n, _ in plan.kv)
         win_tokens = sum(n.length for n, _ in plan.window)
@@ -635,19 +777,27 @@ class CacheManager:
 
     def cancel_pending(self, uid: int) -> None:
         self._finish_wait(uid)
+        self._disk_wait.pop(uid, None)
+        self._disk_reuse.pop(uid, None)
         self.end_lease(uid)
 
     def admitted(self, req: PendingReq, handle: CacheHandle) -> None:
         """Once the matched prefix is locked, retire its wait and charge reuse once."""
         wait = self._finish_wait(req.uid)
+        disk_wait = self._disk_wait.pop(req.uid, 0)
         if wait is not None:
             self.host.restore_wait_ms += (time.monotonic() - wait.since) * 1000
             if req.paused is None and not req.readmitted:
-                self._host_reuse[req.uid] = max(0, min(handle.cached_len, wait.restored) - wait.ready)
+                host = max(0, min(handle.cached_len, wait.restored) - wait.ready)
+                self._host_reuse[req.uid] = host
+                if disk_wait:
+                    self._disk_reuse[req.uid] = min(disk_wait, host)
 
     def count_reuse(self, uid: int, cached: int) -> None:
         host = self._host_reuse.pop(uid, 0)
+        disk = self._disk_reuse.pop(uid, 0)
         self.stats["host_reused_tokens"] += host
+        self.stats["disk_reused_tokens"] += disk
         self.stats["gpu_reused_tokens"] += cached - host
 
     def _alloc_state(self) -> int | None:
@@ -1160,23 +1310,66 @@ class CacheManager:
             copies.append(copy)
         return copies
 
-    def _host_restore_targets(self) -> set[TreeNode] | None:
+    def _host_restore_targets(self, extra: set[TreeNode] | None = None) -> set[TreeNode] | None:
         if self._protect_history:
-            return {w.node for w in self._restore_wait.values() if w.node is not None}
-        return None
+            targets = {w.node for w in self._restore_wait.values() if w.node is not None}
+            if extra:
+                targets |= extra
+            return targets
+        return extra
 
-    def _evict_host(self, enough, reach: int) -> None:
+    def _evict_host(self, enough, reach: int, *, restore_targets: set[TreeNode] | None = None) -> None:
         # A longer prompt moves the state lock. Keep the reader's original
         # branch in the normal resume order, without pinning it like a restore.
         active = {r.round_states[0] for r in self._residents.values()} if self._protect_history else ()
         self.tree.evict_host(enough, reach, tiered=self.residency is not None,
-                             restore_targets=self._host_restore_targets(), active_entries=active)
+                             restore_targets=self._host_restore_targets(restore_targets),
+                             active_entries=active)
 
-    def _make_host_room(self, rows: list[int], units: int, reach: int) -> None:
+    def _evict_disk(self, enough) -> None:
+        if self.tree is None or self.disk is None:
+            return
+        self.tree.evict_disk(enough)
+        self._release(self.tree.take_released())
+
+    def _poll_disk(self) -> None:
+        if self.disk is None or self.tree is None:
+            return
+        done_reads = self.disk.poll(self.tree, self.components, self._evict_disk)
+        self.stats["disk_evicted_bytes"] = self.disk.stats["disk_evicted_bytes"]
+        for plan, _, exc in done_reads:
+            if exc is not None:
+                logger.warning_rank0(f"Disk prefix restore failed ({exc}); falling back to prefill")
+                self.tree.finish_disk_restore(plan, success=False)
+                for n, _, _ in plan.kv:
+                    self.tree.drop_disk_node(n)
+                for n, _, _ in plan.window:
+                    self.tree.drop_disk_node(n)
+                if plan.state is not None:
+                    self.tree.drop_disk_node(plan.state[0])
+                self._release(self.tree.take_released())
+                self.disk._sync_deleted_nodes(self.tree)
+                self.disk._sync_dirty_nodes(self.tree, self.components)
+            else:
+                for copies in plan.host_kv:
+                    for c in copies:
+                        c.queued = c.ready = True
+                for copies in plan.host_window:
+                    for c in copies:
+                        c.queued = c.ready = True
+                if plan.host_state is not None:
+                    for c in plan.host_state:
+                        c.queued = c.ready = True
+                self.tree.finish_disk_restore(plan, success=True)
+
+    def _make_host_room(self, rows: list[int], units: int, reach: int,
+                        *, restore_targets: set[TreeNode] | None = None) -> None:
         def enough():
             return self.host.store.fits(rows, units)
 
         self._retire_host_pages()
+        if self.disk is not None:
+            self._poll_disk()
         # The eviction counter samples the store around this whole cycle, not inside
         # _evict_host: eviction only unlinks tree entries, and the unlinked nodes keep
         # the last host-copy references until they are released here -- or until their
@@ -1184,10 +1377,16 @@ class CacheManager:
         # eviction reclaims land in store.used only after the release, not during it
         # (PR #32 review: sampling inside _evict_host missed the evicted KV payload).
         before = self.host.store.used if self.host is not None else 0
+        flushed_disk = False
         while self.tree is not None and not enough():
-            self._evict_host(enough, reach)
+            self._evict_host(enough, reach, restore_targets=restore_targets)
             released = self.tree.take_released()
             self._release(released)
+            if not enough() and self.disk is not None and self.disk.has_pending_writes and not flushed_disk:
+                flushed_disk = True
+                self.disk.flush(self.tree, self.components, self._evict_disk)
+                self._poll_disk()
+                continue
             if self.residency is None or not released.kv.numel():
                 break
             self._retire_host_pages()
@@ -1261,6 +1460,8 @@ class CacheManager:
                 kv = [copies[i:i + width] for i in range(0, end, width)]
                 windows = [[c] for c in copies[end:end + len(plan.window)]]
                 self.tree.finish_backup(plan, kv, windows, copies[-1:] if plan.state else None)
+                if self.disk is not None and self.tree._attached(plan.node):
+                    self.disk.enqueue_node(plan.node, self.tree, self.components, self._evict_disk)
 
             self._backups_due += 1
             host.submit("d2h", host.tasks(units, copies), plan.window_tokens, finish)
@@ -1298,6 +1499,7 @@ class CacheManager:
     def poll(self) -> None:
         """Publish completed transfers and offload idle, backed prefixes."""
         if self.host is not None:
+            self._poll_disk()
             self.host.poll(self.residency)
             if self.tree is not None:
                 self._offload_idle()
@@ -1457,6 +1659,13 @@ class CacheManager:
             self._evict_host(lambda: store.budget - store.used >= size + pause and store.fits([size], 1),
                              reach=3)
             self._release(self.tree.take_released())
+            if (store.budget - store.used < size + pause or not store.fits([size], 1)) and (
+                    self.disk is not None and self.disk.has_pending_writes):
+                self.disk.flush(self.tree, self.components, self._evict_disk)
+                self._poll_disk()
+                self._evict_host(lambda: store.budget - store.used >= size + pause and store.fits([size], 1),
+                                 reach=3)
+                self._release(self.tree.take_released())
             self.stats["host_evicted_bytes"] += max(0, before - store.used)
         grant = store.reserve(size, pause, self._pause_copies())
         if not self._agree(grant is not None):
@@ -1882,11 +2091,24 @@ class CacheManager:
             return
         if self.host.transfer.pending:
             self.host.drain()
+        if self.disk is not None and self.tree is not None:
+            self.disk.flush(self.tree, self.components, self._evict_disk)
+            self._poll_disk()
         if self.tree is not None:
             self._release(self.tree.take_released())
         self._retire_host_pages()
         if self.residency is not None:
             self.residency.finish_reads()
+
+    def flush_disk(self) -> None:
+        """Drain host transfers and flush all pending persistent disk writes/reads."""
+        self.drain()
+
+    def close(self) -> None:
+        """Flush and shut down the persistent disk store cleanly."""
+        self.drain()
+        if self.disk is not None:
+            self.disk.close(self.tree, self.components, self._evict_disk)
 
     def check_integrity(self) -> None:
         self.drain()

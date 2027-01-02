@@ -211,6 +211,9 @@ Without offloaded experts `aimd` keeps the largest graph batch size within the r
 | `--attention-backend`, `--attn` | auto | Leave on `auto`; Flash-Next uses `qsa_sparse` |
 | `--cache-type` | radix | `radix` reuses shared prompt prefixes (including linear-attention states); `naive` disables reuse |
 | `--prefix-cache-host-gib` | auto: min(40% of the host memory available once weights, experts and host tables are loaded, 25% of the RAM, 64 GiB), computed for the whole host and divided by the TP workers sharing it (the smallest over TP ranks; inside a container, clamped to the cgroup memory limit). An explicit value is per worker, used as given, never clamped | Pinned host GiB per worker shared by cached prefixes, paused requests and active host KV. Set to 0 to disable the host tier. |
+| `--prefix-cache-disk-gib` | 0 (off) | Persistent disk prefix cache (L3 tier) limit in GiB per worker. Persists paged KV, window units, and linear-attention state checkpoints asynchronously off the hot path so cached prefixes survive restarts and host-tier eviction. Requires `--cache-type radix` and a nonzero host tier. |
+| `--prefix-cache-disk-dir` | `$BIGRABBIT_PREFIX_CACHE_DIR` or `~/.cache/bigrabbit/prefix_cache` | Directory for persistent disk prefix cache files when `--prefix-cache-disk-gib > 0`. Each worker stores entries under `rank_<rank>/` with a model/revision/layout fingerprint validated at startup. |
+| `--prefix-cache-disk-min-tokens` | 1024 | Minimum cumulative prefix length in tokens before a prefix is persisted to disk. |
 | `--prefix-cache-policy` | baseline | Where linear-attention states are kept: `baseline` near each prompt end, `continuation` at each round's prompt and committed ends and at observed fork points |
 | `--enable-special-token-ckpt` | off | Keep a reuse point right after the tool-call opener token, so a client that rewrites a tool call only invalidates the call body |
 

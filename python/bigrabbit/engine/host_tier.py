@@ -38,8 +38,9 @@ def build_components(kv_pool, state_pool, draft_kv, *, window_pool, window: bool
 
 
 class HostTier:
-    def __init__(self, device, host_bytes: int, components: dict, window_limit: int, tp_group) -> None:
-        self.store = HostStore(host_bytes)
+    def __init__(self, device, host_bytes: int, components: dict, window_limit: int, tp_group,
+                 *, host_buf=None) -> None:
+        self.store = HostStore(host_bytes, buf=host_buf)
         self.transfer = PrefixTransfer(device)
         self.tp_group = tp_group
         self.paged = components["paged"]
@@ -59,15 +60,19 @@ class HostTier:
     def backup_bytes(self, comp, indices) -> int:
         return self.backup_units(comp, indices) * comp.unit_bytes()
 
+    def allocate_raw(self, comp, count: int, lease=None):
+        """Allocate ``count`` units of ``comp`` directly in ``HostStore`` (e.g. disk staging)."""
+        copy = HostCopy(self.store, comp, count, lease)
+        if copy.segments is None:
+            return None
+        self.host_bytes[comp.name] += copy.allocated_bytes
+        copy.on_free = self._freed
+        return copy
+
     def allocate(self, comp, indices, lease):
         """Reserve the missing rows, sharing any immutable history already on the host."""
         def allocate(count):
-            copy = HostCopy(self.store, comp, count, lease)
-            if copy.segments is None:
-                return None
-            self.host_bytes[comp.name] += copy.allocated_bytes
-            copy.on_free = self._freed
-            return copy
+            return self.allocate_raw(comp, count, lease)
 
         if comp.residency is not None:
             return comp.residency.backup(comp, indices, allocate)
