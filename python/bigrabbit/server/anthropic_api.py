@@ -37,9 +37,9 @@ from .anthropic_models import (
     AnthropicStreamEvent,
     AnthropicUsage,
 )
+from .failure_class import service_unavailable_payload
 from .generation import (
     SERVICE_UNAVAILABLE_CODES,
-    unavailable_reason,
     FORCED_TOOL_CALLS,
     KEEPALIVE,
     SINGLE_TOOL_CALL,
@@ -97,9 +97,9 @@ def register_anthropic_routes(
     async def v1_messages(req: AnthropicMessagesRequest, request: Request):
         log_request("/v1/messages", req, request)
         state = get_state()
-        detail = unavailable_reason(state)
-        if detail is not None:
-            return _anthropic_error_response(503, "overloaded_error", detail)
+        payload = service_unavailable_payload(state)
+        if payload is not None:
+            return _anthropic_unavailable_response(payload)
         return await handle_anthropic_messages(req, request, state, get_model_sampling())
 
     @app.post("/v1/messages/count_tokens")
@@ -666,3 +666,21 @@ def _anthropic_error_response(
             error=AnthropicError(type=err_type, message=message)
         ).model_dump(),
     )
+
+
+def _anthropic_unavailable_response(payload: dict) -> JSONResponse:
+    """Gate 503 in the Anthropic envelope (G12 G-b): ``type``/``message`` keep their
+    historical shape for existing parsers; ``code``, ``retryable`` and (while loading)
+    the load-progress snapshot are additive siblings inside the error object, so an
+    Anthropic client can tell "loading, 1/2 workers ready, back off" from "backend
+    died, wait for the restart" without parsing prose."""
+    error = {
+        "type": "overloaded_error",
+        "message": payload["error"],
+        "code": payload["code"],
+        "retryable": payload["retryable"],
+    }
+    for key in ("loading", "failure"):
+        if key in payload:
+            error[key] = payload[key]
+    return JSONResponse(status_code=503, content={"type": "error", "error": error})

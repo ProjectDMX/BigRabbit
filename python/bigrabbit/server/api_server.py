@@ -42,7 +42,8 @@ from .anthropic_api import register_anthropic_routes
 from .accounting import AdmissionClosedError, register_accounting_routes
 from .control_api import register_control_routes, require_instance
 from .tool_decisions import ToolDecisions
-from .generation import BACKEND_UNAVAILABLE, unavailable_reason
+from .generation import BACKEND_UNAVAILABLE
+from .failure_class import classify_backend_failure, service_unavailable_payload
 from .openai_api import register_openai_routes
 from . import request_ring
 from .access_log_filter import install_polling_access_log_filter
@@ -162,6 +163,11 @@ class FrontendManager:
     # Set when a backend worker dies (startup OR post-ready). /health reports status "error"
     # with this message; the API gate already blocks new work via maintenance_state="failed".
     fatal_error: str | None = None
+    # The classified form of fatal_error (failure_class.FailureRecord): category
+    # (oom / cuda_device_assert / cuda_error / backend_error / worker_exit), retryability
+    # and context-poisoning. Set by _on_failure alongside fatal_error; surfaced by /health
+    # and by the structured gate payloads, and logged as one JSON event line per death.
+    failure_record: Any = None
     # Runtime metrics for /v1/stats: throughput sliding window + last-known kv/mamba/vram
     # snapshot, fed from every UserReply in listen().
     stats: Any = None
@@ -819,9 +825,9 @@ async def generate(req: GenerateRequest, request: Request):
     logger.debug("Received generate request %s", req)
     log_request("/generate", req, request)
     state = get_global_state()
-    detail = unavailable_reason(state)
-    if detail is not None:
-        return JSONResponse({"error": detail}, status_code=503)
+    payload = service_unavailable_payload(state)
+    if payload is not None:
+        return JSONResponse(payload, status_code=503)
     if req.max_tokens < 1:
         return JSONResponse({"error": f"max_tokens must be at least 1, got {req.max_tokens}"}, status_code=400)
     uid = state.new_user()
@@ -991,6 +997,14 @@ def run_api_server(config: ServerArgs, start_backend: Callable[[], "Any"], run_s
     def _on_failure(message: str) -> None:
         _GLOBAL_STATE.fatal_error = message
         _GLOBAL_STATE.maintenance_state = "failed"
+        # Classify before latching (G-a): OOM deaths and device-side-assert deaths are
+        # different fault classes (transient pressure vs. a poisoned CUDA context) and
+        # clients + operators need to tell them apart. The record rides along as one
+        # structured log line and a /health field — deliberately no metrics endpoint
+        # (that is G11's surface); the record is export-ready for it later.
+        record = classify_backend_failure(message)
+        _GLOBAL_STATE.failure_record = record
+        logger.error("backend_failure %s", json.dumps(record.to_log_dict()))
         logger.error("Backend supervisor: %s", message)
         # No CacheRebuildReply will ever arrive from a dead backend, so wake any caller blocked
         # in dispatch_rebuild's await now — otherwise it strands until the full rebuild timeout.

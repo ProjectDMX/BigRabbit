@@ -29,7 +29,14 @@ def build_health(state: Any, version: str) -> dict:
     instance_id = getattr(state, "instance_id", None)
     fatal = getattr(state, "fatal_error", None)
     if fatal:
-        return {"status": "error", "message": fatal, "instance_id": instance_id}
+        doc = {"status": "error", "message": fatal, "instance_id": instance_id}
+        # The classified death (G-a): category / retryable / context-poisoning beside the
+        # raw message, so a client or operator can tell an OOM death from a device-side
+        # assert without re-parsing prose. Absent on builds/paths that never classified.
+        record = getattr(state, "failure_record", None)
+        if record is not None:
+            doc["failure"] = record.to_log_dict()
+        return doc
 
     mstate = getattr(state, "maintenance_state", "serving")
     config = getattr(state, "config", None)
@@ -46,6 +53,11 @@ def build_health(state: Any, version: str) -> dict:
                 **({"label": lp.desc} if getattr(lp, "total_bytes", 0) else {}),
                 **({"step": lp.step} if getattr(lp, "step", None) else {}),
             },
+            # Worker acks ready N/M (G12 G-c): the same counts the 503 gate's loading
+            # snapshot carries, so a client polling /health and one that got a gate 503
+            # see one truth about how far the load has got.
+            **({"workers_ready": lp.ready, "workers_expected": lp.expected}
+               if lp is not None and getattr(lp, "expected", 0) else {}),
             "model": model,
             "instance_id": instance_id,
         }

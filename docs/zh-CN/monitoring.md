@@ -15,6 +15,57 @@ curl http://127.0.0.1:1919/v1/stats
 后端进程报告致命异常时，`GET /health` 立即返回 `status: "error"` 和原因。
 尚未发送响应头的生成请求返回 HTTP 503。已开始的流会保留原 HTTP 状态码，按对应协议发送错误事件后结束。
 `/v1/responses` 发送 `response.failed` 事件，其中 `response.error.code` 为 `server_error`。
+机器可读的细节见[故障分类与 503 载荷](#故障分类与-503-载荷)。
+
+## 故障分类与 503 载荷
+
+后端 worker 死亡时，前端在将服务置为失败之前先对报告的原因做分类。分类结果是结构化
+记录，不是指标端点：每次死亡在服务器日志中落一行 JSON（`backend_failure {"event":
+"backend_failure", "category": ..., ...}`），同一条记录出现在 `GET /health` 的
+`failure` 字段里，也出现在 503 响应体中。
+
+| `category` | 含义 | `retryable` | `context_poisoned` |
+|---|---|---|---|
+| `oom` | GPU/主机内存压力（`torch.OutOfMemoryError`、带 OOM 文本的分配器 `MemoryError`）。按请求路径（#17/#18）只拒绝受影响批次并返回 `inference_memory_exhausted`、服务继续；这些路径之外*因 OOM 死亡*的，重试提示相同。 | true | false |
+| `cuda_device_assert` | 设备端断言：worker 的 CUDA 上下文已被污染，进程不更换则同样工作重试不会成功。 | false | true |
+| `cuda_error` | 其他 CUDA 故障（非法内存访问、cuBLAS/cuDNN 失败、launch 失败等）。上下文按已污染处理。 | false | true |
+| `backend_error` | worker 报告的其他异常（配置、I/O 等）。 | false | false |
+| `worker_exit` | 进程未报告原因即死亡（仅有存活观测）。 | false | false |
+
+服务不接受新请求期间，所有生成路由返回结构化 503 载荷（历史 `error` 文本保留，供既有
+解析器使用；兄弟字段为增量扩展）：
+
+```json
+{
+  "error": "model is still loading",
+  "code": "model_loading",
+  "retryable": true,
+  "loading": {
+    "phase": "weights",
+    "done_bytes": 512,
+    "total_bytes": 1024,
+    "percent": 50.0,
+    "label": "Loading weights (BRW)",
+    "workers_ready": 1,
+    "workers_expected": 2
+  }
+}
+```
+
+| `code` | 何时出现 | `retryable` |
+|---|---|---|
+| `model_loading` | 权重/图仍在加载；`loading` 给出阶段、字节进度与 worker ack 计数 N/M，客户端可据此智能退避，而不是对裸 503 风暴重试。 | true |
+| `backend_failure` | worker 已死亡；`failure` 携带上表分类。服务在短暂宽限后退出，请等待重启。 | 按分类 |
+| `maintenance_failed` | 缓存重建失败并锁存维护态。 | false |
+| `cache_rebuilding` | 缓存重建进行中。 | true |
+| `shutting_down` | 有序停止进行中。 | false |
+
+三种协议使用同一信封：`/v1/chat/completions` 与 `/v1/completions` 把字段放在顶层，
+`/v1/messages` 放在 `error` 内（`type` 仍为 `overloaded_error`），`/v1/responses`
+放在 `error` 内。按请求的失败保留原 wire code 并附加提示：因
+`inference_memory_exhausted` 被拒绝的批次 `retryable: true`（arena 可能已在下次尝试
+前归还页面）；`backend_unavailable` 为 `retryable: false`（等待重启）。重启策略本身
+刻意不做自动处理——分类信息供客户端与运维记录使用。
 
 ## `GET /v1/stats` 字段
 

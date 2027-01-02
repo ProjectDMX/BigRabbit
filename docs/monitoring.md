@@ -18,6 +18,62 @@ as soon as the worker reports it. Pending generation requests receive HTTP 503.
 An open stream keeps its HTTP status and ends with the protocol's error event.
 For `/v1/responses`, that event is `response.failed` with
 `response.error.code` set to `server_error`.
+See [failure classes and 503 payloads](#failure-classes-and-503-payloads) for the
+machine-readable detail.
+
+## Failure classes and 503 payloads
+
+When a backend worker dies, the frontend classifies the reported cause before it
+latches the server as failed. The classification is a structured record, not a
+metrics endpoint: one JSON line per death in the server log
+(`backend_failure {"event": "backend_failure", "category": ..., ...}`), the same
+record on `GET /health` as `failure`, and the same fields inside 503 bodies.
+
+| `category` | Meaning | `retryable` | `context_poisoned` |
+|---|---|---|---|
+| `oom` | GPU/host memory pressure (`torch.OutOfMemoryError`, allocator `MemoryError` with OOM text). The per-request path (#17/#18) rejects only the affected batches with `inference_memory_exhausted` and keeps serving; a death *from* OOM outside those paths gets the same hint. | true | false |
+| `cuda_device_assert` | Device-side assert: the worker's CUDA context is tainted; no retry of the same work succeeds until the process is replaced. | false | true |
+| `cuda_error` | Other CUDA faults (illegal memory access, cuBLAS/cuDNN failures, launch failures). Context is treated as poisoned. | false | true |
+| `backend_error` | Any other exception the worker reported (config, I/O, ...). | false | false |
+| `worker_exit` | The process died without reporting a reason (liveness observation only). | false | false |
+
+While the server takes no requests, every generation route answers 503 with one
+structured body (the historical `error` prose string is kept for existing parsers;
+the sibling fields are additive):
+
+```json
+{
+  "error": "model is still loading",
+  "code": "model_loading",
+  "retryable": true,
+  "loading": {
+    "phase": "weights",
+    "done_bytes": 512,
+    "total_bytes": 1024,
+    "percent": 50.0,
+    "label": "Loading weights (BRW)",
+    "workers_ready": 1,
+    "workers_expected": 2
+  }
+}
+```
+
+| `code` | When | `retryable` |
+|---|---|---|
+| `model_loading` | Weights/graphs still loading; `loading` carries phase, byte progress and worker acks N/M so clients can back off on information instead of storm-retrying. | true |
+| `backend_failure` | A worker died; `failure` carries the classification above. The server exits after a short grace; wait for the restart. | per class |
+| `maintenance_failed` | A cache rebuild failed and latched maintenance. | false |
+| `cache_rebuilding` | A cache rebuild is in flight. | true |
+| `shutting_down` | Orderly stop in progress. | false |
+
+The same envelopes apply per protocol: `/v1/chat/completions` & `/v1/completions`
+carry the fields at the top level, `/v1/messages` inside `error`
+(`overloaded_error` stays the `type`), `/v1/responses` inside `error`.
+Per-request failures keep their wire codes with an added hint: a batch rejected for
+`inference_memory_exhausted` is `retryable: true` (the arena may have freed pages by
+the next attempt); `backend_unavailable` is `retryable: false` (wait for the
+restart). Restart policy itself is deliberately not automated here — classification
+informs the client and the operator record.
 
 ## `GET /v1/stats` fields
 

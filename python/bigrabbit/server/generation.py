@@ -25,6 +25,8 @@ from bigrabbit.tokenizer.tokenize import text_content
 from bigrabbit.mm.media import resolve_images
 from bigrabbit.protocol.function_call_parser import FunctionCallParser, ToolCallItem
 
+from .failure_class import service_unavailable_payload
+
 try:
     # Chat templates render through jinja2 (a transformers dependency): a TemplateError means
     # the template rejected the specific conversation (bad role ordering, an unmatched
@@ -43,6 +45,13 @@ from .reasoning_parser import (
 
 BACKEND_UNAVAILABLE = "backend_unavailable"
 SERVICE_UNAVAILABLE_CODES = (BACKEND_UNAVAILABLE, INFERENCE_MEMORY_EXHAUSTED)
+# Per-wire-code retry hint (G12 G-b): what a client should do with a failed REQUEST.
+# inference_memory_exhausted is the #17/#18 per-request OOM rejection — the arena may
+# have freed pages by the next attempt, so retrying the same request can succeed.
+# backend_unavailable means the worker died and the server is going down: retrying
+# now is pointless; wait for the restart. Distinct from the gate-level codes in
+# failure_class (which explain why the server takes NO request at all).
+WIRE_RETRY_HINTS = {INFERENCE_MEMORY_EXHAUSTED: True, BACKEND_UNAVAILABLE: False}
 
 
 class GenerationError(Exception):
@@ -173,19 +182,13 @@ def default_max_output_tokens(state: Any) -> int:
 
 
 def unavailable_reason(state: Any) -> str | None:
-    """Why the server takes no new requests, or None while it serves."""
-    mstate = getattr(state, "maintenance_state", "serving")
-    if mstate == "serving":
-        return None
-    if mstate == "loading":
-        return "model is still loading"
-    if getattr(state, "fatal_error", None):  # a dead backend: say so, nothing will recover it
-        return f"server unavailable: {state.fatal_error} (restart required)"
-    if mstate == "failed":
-        return "server unavailable: maintenance failed (restart required)"
-    if mstate == "stopping":
-        return "server unavailable: shutting down"
-    return "server unavailable: cache rebuild in progress"
+    """Why the server takes no new requests, or None while it serves.
+
+    Delegates to failure_class.service_unavailable_payload so the prose and the
+    structured 503 body (code / retryable / loading progress) can never drift:
+    one source of truth, three protocol envelopes on top."""
+    payload = service_unavailable_payload(state)
+    return None if payload is None else payload["error"]
 
 
 def resolve_sampling(

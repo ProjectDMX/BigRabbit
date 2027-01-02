@@ -58,9 +58,10 @@ from openai.types.responses.response_usage import (
 from pydantic import BaseModel, ConfigDict
 
 from bigrabbit.mm.media import image_url, check_media_type
+from .failure_class import service_unavailable_payload
 from .generation import (
     SERVICE_UNAVAILABLE_CODES,
-    unavailable_reason,
+    WIRE_RETRY_HINTS,
     DEFAULT_MAX_OUTPUT_TOKENS,
     FORCED_TOOL_CALLS,
     KEEPALIVE,
@@ -128,9 +129,11 @@ def register_responses_routes(
     async def v1_responses(req: ResponsesRequest, request: Request):
         log_request("/v1/responses", req, request)
         state = get_state()
-        detail = unavailable_reason(state)
-        if detail is not None:
-            return _error_response(503, detail)
+        payload = service_unavailable_payload(state)
+        if payload is not None:
+            return _error_response(503, payload["error"], code=payload["code"],
+                                   extra={"retryable": payload["retryable"],
+                                          **({k: payload[k]} for k in ("loading", "failure") if k in payload)})
         if req.background:
             return _error_response(400, "background mode is not supported")
         if req.previous_response_id:
@@ -775,11 +778,17 @@ def _unapplied_control(req: ResponsesRequest) -> str | None:
     return None
 
 
-def _error_response(status_code: int, message: str, code: str | None = None) -> JSONResponse:
+def _error_response(status_code: int, message: str, code: str | None = None,
+                    extra: dict | None = None) -> JSONResponse:
     if code in SERVICE_UNAVAILABLE_CODES:
         status_code = 503
     kind = "server_error" if status_code == 503 else "invalid_request_error"
+    error = {"message": message, "type": kind, "code": code}
+    if code in WIRE_RETRY_HINTS:
+        error["retryable"] = WIRE_RETRY_HINTS[code]
+    if extra:
+        error.update(extra)
     return JSONResponse(
         status_code=status_code,
-        content={"error": {"message": message, "type": kind, "code": code}},
+        content={"error": error},
     )

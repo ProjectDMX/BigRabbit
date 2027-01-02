@@ -27,9 +27,10 @@ from .request_ring import correlate, track_generation
 from .segments import check_tool, is_segmented, keep_effort
 from .tool_decisions import ResponseTools
 from .stats import enforced_context, input_modalities
+from .failure_class import service_unavailable_payload
 from .generation import (
     SERVICE_UNAVAILABLE_CODES,
-    unavailable_reason,
+    WIRE_RETRY_HINTS,
     DEFAULT_MAX_OUTPUT_TOKENS,
     FORCED_TOOL_CALLS,
     SINGLE_TOOL_CALL,
@@ -129,9 +130,14 @@ def _all_tool_dicts(tools) -> list[dict[str, Any]]:
 def _maintenance_gate(state: Any) -> JSONResponse | None:
     """503 while the engine is not serving. Distinguishes the startup "loading" phase from a
     runtime cache "rebuild"/"failed" so clients (and the desktop) get an actionable message.
-    None when serving."""
-    msg = unavailable_reason(state)
-    return None if msg is None else JSONResponse({"error": msg}, status_code=503)
+    None when serving.
+
+    The body is the structured payload from failure_class: the historical ``error`` prose
+    string stays for existing parsers, beside a machine-readable ``code``, a ``retryable``
+    hint, and (while loading) phase / byte / worker-ack progress so clients back off on
+    information instead of storm-retrying a bare 503."""
+    payload = service_unavailable_payload(state)
+    return None if payload is None else JSONResponse(payload, status_code=503)
 
 
 def register_openai_routes(
@@ -618,7 +624,13 @@ async def stream_completion_chunks(uid: int, req: CompletionRequest, state: Any)
 def _error_body(message: str, code: str | None, kind: str = "invalid_request_error") -> dict:
     if code in SERVICE_UNAVAILABLE_CODES:
         kind = "server_error"
-    return {"error": {"message": message, "type": kind, "code": code}}
+    body = {"error": {"message": message, "type": kind, "code": code}}
+    # Retry hint for the service-unavailable classes (G12 G-b): retryable=True means the
+    # same request shape may succeed on a later attempt (memory freed); False means wait
+    # for the restart. Absent for every other code — clients must not read it as a hint.
+    if code in WIRE_RETRY_HINTS:
+        body["error"]["retryable"] = WIRE_RETRY_HINTS[code]
+    return body
 
 
 def create_error_response(

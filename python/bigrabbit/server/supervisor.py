@@ -35,6 +35,12 @@ class LoadProgress:
     done_bytes: int = 0
     total_bytes: int = 0
     step: dict | None = None
+    # Worker acks ready so far / expected in total (G12 G-c): drain_ready maintains both
+    # so a 503 during load can tell a client "1/2 workers ready" instead of a bare
+    # "model is still loading". 0/0 until the drain starts (expected is set from the
+    # handle at drain entry).
+    ready: int = 0
+    expected: int = 0
 
     def update(self, desc: str, done: int, total: int, step: dict | None = None) -> None:
         self.desc = desc
@@ -117,6 +123,7 @@ def drain_ready(
             return handle.ack_queue.get(timeout=timeout)
 
     ready = 0
+    progress.expected = handle.expected_acks
     while ready < handle.expected_acks:
         try:
             msg = get(poll)
@@ -138,6 +145,7 @@ def drain_ready(
                 on_meta(msg[1] if len(msg) > 1 else {})
         else:
             ready += 1
+            progress.ready = ready
 
 
 def run_backend_supervisor(
