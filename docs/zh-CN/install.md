@@ -118,7 +118,38 @@ br start
 - `BIGRABBIT_BIN_DIR`（默认 `~/.local/bin`）存放 `br` 链接。如果尚未安装 uv，脚本也会将 uv 安装到此目录。
 - `--yes` 允许脚本直接安装 uv，无需询问。在没有终端的环境（如 CI、`docker build`）中必须指定此选项。
 - 脚本还会写入 `~/.config/environment.d/50-bigrabbit.conf`，下次登录后该文件会为桌面前端设置 `BIGRABBIT_BR_BIN`。
+- `BIGRABBIT_KEEP_VERSIONS=N`（可选）在切换成功后清理旧环境，保留最近 N 个；详见下文[版本化环境、校验与回滚](#版本化环境校验与回滚)。
 - 运行 `bash install.sh -h` 可查看这些选项。
+
+## 版本化环境、校验与回滚
+
+每次成功安装都会在 `$BIGRABBIT_HOME/venvs/<版本>.<后缀>/` 下创建一个新环境，
+并把 `$BIGRABBIT_BIN_DIR` 中的 `br` 链接指向它，因此升级不会动到被替换的旧环境。
+BigRabbit 维护一份环境注册表，支持校验、切换与回滚：
+
+```bash
+br versions scan      # 把已有环境纳入注册表（一次性）
+br versions list      # 已登记版本；* 标记当前生效版本
+br versions verify    # 重新校验各版本的完整性 manifest
+br versions switch 0.0.2.abcd1234   # 校验后切换 br 链接
+br rollback           # 切回上一个校验通过的版本
+```
+
+`br versions` 与 `br rollback` 接受 `--home` 和 `--bin-dir` 参数，用于非默认安装位置。
+
+- **完整性 manifest**：每个环境带有一份 `manifest.json`，记录关键产物
+  （`bin/br`、`pyvenv.cfg` 及已安装发行版元数据）的 sha256。只有目标版本通过
+  校验才会执行切换或回滚；manifest 缺失、损坏或不匹配时会拒绝切换，并报告
+  当前生效的版本。
+- **保留策略**：运行安装器前设置 `BIGRABBIT_KEEP_VERSIONS=N`，切换成功后最多
+  保留 N 个环境（默认保留全部）。当前版本和仍有进程在运行的环境绝不删除。
+  之后可运行 `br versions prune --keep N` 手动执行同一策略；不加 `--yes` 时只
+  列出将删除的内容。注册表位于 `$BIGRABBIT_HOME/registry.json`。
+- **运行中的进程**：切换 `br` 链接不影响已在运行的环境；请如同安装选项所述，
+  等旧环境进程退出后再删除它。
+
+本功能只做本地版本管理，不含签名的远端更新源。未来的发布渠道可以在登记版本
+前用公开签名校验下载内容；此处的注册表与 manifest 校验是该设计中的本地部分。
 
 ## 验证安装
 

@@ -33,6 +33,10 @@ environment:
   BIGRABBIT_BIN_DIR             where br and bootstrapped uv go (default ~/.local/bin)
   BIGRABBIT_ENV_DIR             where to write 50-bigrabbit.conf (default ~/.config/environment.d)
   BIGRABBIT_KERNEL_CACHE_SPECS  kernels to prebuild in a source checkout (default all)
+  BIGRABBIT_KEEP_VERSIONS       opt-in: after a successful switch, keep at most
+                                this many environments under venvs/ (the current
+                                one and any with running processes are never
+                                deleted). Unset keeps the previous behavior.
 USAGE
 }
 for _arg in "$@"; do
@@ -254,6 +258,17 @@ ln -s "$BR_BIN" "$stage/br"
 printf 'BIGRABBIT_BR_BIN="%s"\n' "$BIN_DIR/br" > "$ENV_DIR/50-bigrabbit.conf"
 mv -T "$stage/br" "$BIN_DIR/br"
 VENV=""
+
+# Opt-in version retention: only when BIGRABBIT_KEEP_VERSIONS is set does the
+# installer prune old environments after the switch succeeds. The default path
+# (every environment kept, switch as before) is unchanged. Runs after mv -T so
+# the registry records the new environment as current and never deletes it.
+KEEP_VERSIONS="${BIGRABBIT_KEEP_VERSIONS:-}"
+if [ -n "$KEEP_VERSIONS" ]; then
+  [[ "$KEEP_VERSIONS" =~ ^[0-9]+$ ]] || die "BIGRABBIT_KEEP_VERSIONS must be a non-negative integer, got '$KEEP_VERSIONS'."
+  "$BR_BIN" versions scan >/dev/null || warn "version registry scan failed; retention skipped for this install."
+  "$BR_BIN" versions prune --keep "$KEEP_VERSIONS" --yes || warn "version prune failed; old environments were left in place."
+fi
 
 say "BigRabbit installed"
 BIGRABBIT_INSTALL

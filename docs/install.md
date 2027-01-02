@@ -181,7 +181,48 @@ If your shell cannot find `br`, add the install directory to your path with
   is required.
 - It also writes `~/.config/environment.d/50-bigrabbit.conf`, which sets
   `BIGRABBIT_BR_BIN` for desktop front ends after the next login.
+- `BIGRABBIT_KEEP_VERSIONS=N` (optional) prunes old environments after a
+  successful switch; see [versioned environments and rollback](#versioned-environments-verification-and-rollback).
 - `bash install.sh -h` lists these options.
+
+## Versioned environments, verification and rollback
+
+Each successful install creates one environment under
+`$BIGRABBIT_HOME/venvs/<version>.<suffix>/` and re-points the `br` link in
+`$BIGRABBIT_BIN_DIR` at it, so an upgrade never touches the environment it
+replaces. BigRabbit keeps a registry of these environments and can verify,
+switch and roll them back:
+
+```bash
+br versions scan      # adopt existing environments into the registry (one time)
+br versions list      # registered versions; * marks the active one
+br versions verify    # re-check each version's integrity manifest
+br versions switch 0.0.2.abcd1234   # verify, then switch the br link
+br rollback           # switch back to the previous verified version
+```
+
+`br versions` and `br rollback` accept `--home` and `--bin-dir` overrides for
+non-default install locations.
+
+- **Integrity manifests.** Every environment carries a `manifest.json` listing
+  the sha256 of its key artifacts (`bin/br`, `pyvenv.cfg` and the installed
+  distributions' metadata). A switch or rollback only proceeds when the target
+  passes verification; a missing, corrupt or mismatched manifest refuses the
+  switch and reports the currently active version instead.
+- **Retention.** Set `BIGRABBIT_KEEP_VERSIONS=N` before running the installer
+  to keep at most `N` environments after a successful switch (the default
+  keeps every environment). The current version and any environment with a
+  running process are never deleted. Run `br versions prune --keep N` later to
+  apply the same policy manually; without `--yes` it only lists what it would
+  delete. The registry lives at `$BIGRABBIT_HOME/registry.json`.
+- **Running processes.** Switching the `br` link does not disturb environments
+  already running; keep the previous environment until its processes exit, as
+  the installer notes above.
+
+This is local version management only: there is no signed remote update feed.
+A future release channel could verify downloads against a published signature
+before registering them; the registry and manifest checks here are the local
+half of that design.
 
 ## Verify
 

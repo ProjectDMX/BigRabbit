@@ -22,6 +22,8 @@ Commands:
   bench       Run a micro-benchmark (e.g. "bench bw" = CPU vs PCIe bandwidth)
   video       Generate a local video (Wan2.1 or MiniMax-H3)
   generate    Alias for video
+  versions    List, verify and switch installed BigRabbit versions
+  rollback    Switch back to the previous verified BigRabbit version
 
 Use "br <command> --help" for command-specific options.
 Use "br --version" to print the BigRabbit version.""",
@@ -104,6 +106,18 @@ def _run_video(argv: list[str]) -> int:
     return main(argv, prog="br video")
 
 
+def _run_versions(argv: list[str]) -> int:
+    from bigrabbit.cli.versions import main
+
+    return main(argv, prog="br versions")
+
+
+def _run_rollback(argv: list[str]) -> int:
+    from bigrabbit.cli.versions import rollback_main
+
+    return rollback_main(argv, prog="br rollback")
+
+
 def _print_bench_help(file: TextIO) -> None:
     print(
         """usage: br bench <subcommand> [args]
@@ -146,6 +160,8 @@ COMMANDS = {
     "bench": "_run_bench",
     "video": "_run_video",
     "generate": "_run_generate",
+    "versions": "_run_versions",
+    "rollback": "_run_rollback",
 }
 
 
